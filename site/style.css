@@ -21,7 +21,7 @@
 html, body { margin: 0; background: #0b0d12; }
 .viz-root { min-height: 100vh; color: var(--text-primary);
   font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  padding: 24px clamp(12px, 3vw, 32px) 40px; max-width: 1320px; margin: 0 auto;
+  padding: 24px clamp(12px, 2vw, 28px) 40px; max-width: 1760px; margin: 0 auto;
   background: radial-gradient(1200px 400px at 10% -10%, rgba(224,184,79,.07), transparent 60%); }
 a { color: var(--accent); }
 
@@ -65,9 +65,9 @@ select { background: var(--surface-1); color: var(--text-primary); border: 1px s
 
 /* cards & tables */
 .card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 14px; }
-.table-wrap { overflow: auto; max-height: 70vh; }
+.table-wrap { overflow-y: auto; overflow-x: auto; max-height: 70vh; }
 table { border-collapse: separate; border-spacing: 0; width: 100%; }
-th, td { padding: 9px 12px; text-align: right; white-space: nowrap; border-bottom: 1px solid var(--grid); }
+th, td { padding: 8px 10px; text-align: right; white-space: nowrap; border-bottom: 1px solid var(--grid); }
 th { color: var(--text-secondary); font-weight: 500; font-size: 12px; text-transform: uppercase; letter-spacing: .5px;
   cursor: pointer; user-select: none; position: sticky; top: 0; background: var(--surface-1); z-index: 1; }
 th:hover { color: var(--text-primary); }
@@ -173,3 +173,7 @@ footer { margin-top: 32px; font-size: 12px; }
 .plan-form select { font-size: 14px; text-transform: none; letter-spacing: 0; padding: 9px 10px; }
 #panel-plan .kpis { margin-top: 14px; }
 tr.total td { font-weight: 600; border-top: 1px solid var(--border); cursor: default; }
+.pill.vendor { background: rgba(224,184,79,.14); color: var(--accent); }
+.pill.ah { background: rgba(51,140,237,.14); color: #6aabf1; }
+.wowtip .warn { color: #ff9d5c; font-size: 12px; margin-top: 4px; }
+td:first-child { white-space: normal; min-width: 220px; }

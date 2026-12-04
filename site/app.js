@@ -46,6 +46,7 @@ function iconHtml(it, big = false) {
   return it.icon ? `<img class="icon ${big ? "big" : ""} ${q}" src="${esc(it.icon)}" alt="" loading="lazy" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:this.className}))">`
     : `<span class="icon ${big ? "big" : ""} ${q}"></span>`;
 }
+const sellTo = (to) => to === "vendor" ? '<span class="pill vendor">Forhandler</span>' : '<span class="pill ah">AH</span>';
 const nameCell = (it) => `<span class="item" data-tip="${esc(it.key)}">${iconHtml(it)}<span class="iname q${it.quality ?? 1}">${esc(it.name)}</span></span>`;
 
 // ---------- tables ----------
@@ -80,6 +81,7 @@ const col = {
   gold: { key: "goldday", label: "Omsætning/dag", fmt: (r) => money(I(r).gold_per_day), sort: (r) => I(r).gold_per_day },
   vol: { key: "vol", label: "Udsving", fmt: (r) => pct(I(r).volatility), sort: (r) => I(r).volatility ?? 0 },
   qty: { key: "qty", label: "Udbudt", fmt: (r) => num(I(r).cur_qty), sort: (r) => I(r).cur_qty },
+  vendor: { key: "vendor", label: "Forhandler betaler", fmt: (r) => money(I(r).vendor || null), sort: (r) => I(r).vendor || 0 },
   vs: { key: "vs", label: "Nu vs. normal", fmt: (r) => { const v = I(r).cur_vs_market; return v ? `<span class="pill ${v < 1 ? "good" : "bad"}">${v < 1 ? "" : "+"}${pct(v - 1)}</span>` : "–"; }, sort: (r) => I(r).cur_vs_market ?? 9 },
 };
 
@@ -96,7 +98,8 @@ function renderTables() {
     { key: "pu", label: "Fortjeneste/stk.", cls: "good", fmt: (r) => money(r.profit_unit), sort: (r) => r.profit_unit },
     { key: "n", label: "Køb antal", fmt: (r) => `${num(r.suggest_qty)} <span class="muted">af ${num(r.qty_cheap)}</span>`, sort: (r) => r.suggest_qty },
     { key: "pt", label: "Fortjeneste i alt", fmt: (r) => money(r.profit_total), sort: (r) => r.profit_total },
-    { key: "roi", label: "Afkast", fmt: (r) => `<span class="pill good">${pct(r.roi)}</span>`, sort: (r) => r.roi }, col.sold],
+    { key: "roi", label: "Afkast", fmt: (r) => `<span class="pill good">${pct(r.roi)}</span>`, sort: (r) => r.roi },
+    { key: "to", label: "Sælg til", fmt: (r) => sellTo(r.sell_to), sort: (r) => r.sell_to || "" }, col.sold],
     deals, waiting || "Ingen gode køb lige nu. Kig igen om lidt.");
   table($("#t-sells"), [col.name, col.cur, col.sell, col.market,
     { key: "pr", label: "Over normal", fmt: (r) => `<span class="pill good">+${pct(r.premium)}</span>`, sort: (r) => r.premium }, col.sold, col.qty],
@@ -105,7 +108,7 @@ function renderTables() {
     { key: "sp", label: "Margin/stk.", cls: "good", fmt: (r) => money(r.spread), sort: (r) => r.spread },
     col.sold, col.vol, col.cur, col.vs],
     flips, waiting || "Ingen kandidater endnu.");
-  table($("#t-all"), [col.name, col.cur, col.market, col.buy, col.sell, col.vs, col.sold, col.gold, col.vol, col.qty],
+  table($("#t-all"), [col.name, col.cur, col.market, col.buy, col.sell, col.vendor, col.vs, col.sold, col.gold, col.qty],
     all, "Ingen varer fundet.");
 }
 
@@ -148,6 +151,7 @@ function itemTipHtml(it, series) {
     `<div class="line ${kind}"${color ? ` style="color:${color}"` : ""}><span>${esc(l)}</span>${r ? `<span>${esc(r)}</span>` : ""}</div>`).join("");
   const sub = !t.tt && (it.cls || t.subclass) ? `<div class="line">${esc([it.cls, t.subclass].filter(Boolean).join(" · "))}</div>` : "";
   const vendor = it.vendor ? `<div class="line sell"><span>Sælges til forhandler: ${money(it.vendor)}</span></div>` : "";
+  const vbuy = it.vendor_buy ? `<div class="kv"><span>Forhandler sælger for*</span><b>${money(it.vendor_buy)}</b></div>` : "";
   const hourly = series?.hourly || [];
   return `<div class="head">${iconHtml(it, true)}<div><div class="tname q${it.quality ?? 1}">${esc(it.name)}</div>${sub}${lines}${vendor}</div></div>
     <hr><div class="ah-title">Auktionshus</div>
@@ -156,6 +160,7 @@ function itemTipHtml(it, series) {
     <div class="kv"><span>Køb under / sælg over</span><b>${money(it.buy_below)} / ${money(it.sell_above)}</b></div>
     <div class="kv"><span>Salg pr. dag (est.)</span><b>${num(it.sold_per_day, 1)}</b></div>
     <div class="kv"><span>Udbudt nu</span><b>${num(it.cur_qty)}</b></div>
+    ${vbuy}${it.vendor_buy && it.market > it.vendor_buy ? '<div class="warn">Normalprisen er over forhandlerens pris. Tjek om en forhandler sælger varen.</div>' : ""}
     ${series === undefined ? '<div class="loading">Henter prisgraf …</div>' : hourly.length > 1 ? `<div class="spark">${sparkline(hourly)}</div><div class="loading">Markedspris, seneste ${Math.round(hourly.length / 24) || 1} dage</div>` : ""}`;
 }
 function showItemTip(key, evt) {
@@ -306,17 +311,17 @@ function buildPlan(budget, maxShare, minRoi) {
   for (const d of SUMMARY.deals) {
     const it = ITEMS[d.key];
     if (!it || !d.lots) continue;
-    const net = it.market * (1 - cut);
+    const net = d.sell_net ?? it.market * (1 - cut);
     for (const [unit, n] of d.lots) {
       const roi = (net - unit) / unit;
-      if (roi >= minRoi) lots.push({ key: d.key, unit, n, cost: unit * n, profit: (net - unit) * n, roi, cap: d.suggest_qty });
+      if (roi >= minRoi) lots.push({ key: d.key, unit, n, cost: unit * n, profit: (net - unit) * n, roi, cap: d.suggest_qty, to: d.sell_to });
     }
   }
   lots.sort((a, b) => b.roi - a.roi || a.unit - b.unit);
   let left = budget;
   const per = {};
   for (const lot of lots) {
-    const p = per[lot.key] ||= { key: lot.key, qty: 0, auctions: 0, cost: 0, profit: 0, maxUnit: 0 };
+    const p = per[lot.key] ||= { key: lot.key, qty: 0, auctions: 0, cost: 0, profit: 0, maxUnit: 0, to: lot.to };
     if (lot.cost > left || p.cost + lot.cost > budget * maxShare || p.qty + lot.n > Math.max(lot.cap, 1)) continue;
     p.qty += lot.n; p.auctions += 1; p.cost += lot.cost; p.profit += lot.profit; p.maxUnit = Math.max(p.maxUnit, lot.unit);
     left -= lot.cost;
@@ -345,7 +350,7 @@ function renderPlan() {
     { key: "q", label: "Køb", fmt: (r) => `${num(r.qty)} stk. <span class="muted">(${num(r.auctions)} auk.)</span>`, sort: (r) => r.qty },
     { key: "mu", label: "Betal højst pr. stk.", fmt: (r) => money(r.maxUnit), sort: (r) => r.maxUnit },
     { key: "c", label: "Pris i alt", fmt: (r) => money(r.cost), sort: (r) => r.cost },
-    { key: "s", label: "Sælg til pr. stk.", fmt: (r) => money(I(r).market), sort: (r) => I(r).market },
+    { key: "s", label: "Sælg til pr. stk.", fmt: (r) => r.to === "vendor" ? `${money(I(r).vendor)} ${sellTo(r.to)}` : money(I(r).market), sort: (r) => I(r).market },
     { key: "p", label: "Fortjeneste", cls: "good", fmt: (r) => money(r.profit), sort: (r) => r.profit },
     { key: "r", label: "Afkast", fmt: (r) => `<span class="pill good">${pct(r.profit / r.cost)}</span>`, sort: (r) => r.profit / r.cost },
     col.sold], plan, empty);
@@ -368,7 +373,8 @@ async function openItem(key) {
     ["Køb under", money(it.buy_below)], ["Sælg over", money(it.sell_above)],
     ["Salg pr. dag (est.)", num(it.sold_per_day, 1)], ["Omsætning pr. dag", money(it.gold_per_day)],
     ["Udbudt nu", num(it.cur_qty)], ["Udsving", pct(it.volatility)],
-    ["Forhandlerpris", money(it.vendor || null)],
+    ["Forhandler betaler", money(it.vendor || null)],
+    ["Forhandler sælger for*", money(it.vendor_buy || null)],
   ];
   $("#d-tiles").innerHTML = tiles.map(([l, v]) => `<div class="tile"><div class="label">${l}</div><div class="value">${v}</div></div>`).join("");
   current = { it, series: null, range: current?.range || "hourly" };

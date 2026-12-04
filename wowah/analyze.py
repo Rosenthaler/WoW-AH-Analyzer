@@ -13,7 +13,8 @@ from .config import Config
 
 MIN_HOURS = 12          # hourly points before an item gets recommendations
 MIN_SOLD_PER_DAY = 1.0  # liquidity floor for buy/sell lists
-TARGET_MARGIN = 0.15    # wanted profit on top of the AH cut
+TARGET_MARGIN = 0.15
+MIN_SALES_FOR_PRICE = 5    # wanted profit on top of the AH cut
 MAX_ITEM_FILES = 2000
 TOOLTIP_SHARDS = 64
 
@@ -49,23 +50,33 @@ def profile(rows, tz, market, bucket):
     return [round(median(groups[i]), 3) if i in groups else None for i in range(size)]
 
 
-def analyze_item(key, rows, last_rows_by_item, cfg, tz, days_covered):
+def analyze_item(key, rows, last_rows_by_item, cfg, tz, days_covered, vendor=None):
     rows = sorted(rows, key=lambda r: r["ts"])
     priced = [r for r in rows if r["p10"] is not None]
     if not priced:
         return None
     mins = [r["min"] for r in priced]
     p10s = [r["p10"] for r in priced]
-    market = median(p10s)
+    listed = median(p10s)
     q25_min = quantile(mins, 0.25)
     q75_p10 = quantile(p10s, 0.75)
     iqr = (quantile(p10s, 0.75) or 0) - (quantile(p10s, 0.25) or 0)
     sold = sum(r["sold"] or 0 for r in rows)
     sold_value = sum(r["sold_value"] or 0 for r in rows)
     sold_per_day = sold / days_covered if days_covered else 0
+    # Normal price: what it sells for, not what it is listed for. Items that
+    # sit unsold at silly prices (grey boots at 172g) would otherwise look
+    # like huge bargains. Use the average sale price when there are sales.
+    market = min(listed, sold_value / sold) if sold >= MIN_SALES_FOR_PRICE else listed
     cut = cfg.ah_cut
-    buy_below = min(q25_min, market * (1 - cut) / (1 + TARGET_MARGIN))
-    sell_above = max(market, q75_p10)
+    vendor = vendor or 0
+    # Never worth less than a vendor pays: that is the floor for reselling.
+    resale = max(market * (1 - cut), vendor)
+    buy_below = min(q25_min, resale / (1 + TARGET_MARGIN))
+    if vendor and buy_below < vendor:
+        buy_below = max(buy_below, min(q25_min, vendor - 1))
+    sell_above = max(market, min(q75_p10, market * 1.5))
+    reliable = sold_per_day >= MIN_SOLD_PER_DAY
     current = last_rows_by_item.get(key)
     cur_min = current["min"] if current else None
     cur_qty = current["qty"] if current else 0
@@ -81,7 +92,8 @@ def analyze_item(key, rows, last_rows_by_item, cfg, tz, days_covered):
         "avg_qty": rint(sum(r["qty"] for r in rows) / len(rows)),
         "cur_min": cur_min,
         "cur_qty": cur_qty,
-        "cur_vs_market": round(cur_min / market, 3) if cur_min and market else None,
+        "cur_vs_market": round(cur_min / market, 3) if cur_min and market and reliable else None,
+        "resale": rint(resale),
         "weekday": profile(priced, tz, market, "weekday"),
         "hour": profile(priced, tz, market, "hour"),
     }
@@ -120,17 +132,18 @@ def build(cfg):
 
     items = []
     for key, rows in by_item.items():
-        info = analyze_item(key, rows, last_rows, cfg, tz, days_covered)
-        if not info:
-            continue
         base = key.split(":")[0]
         meta = names.get(base, {})
+        info = analyze_item(key, rows, last_rows, cfg, tz, days_covered, meta.get("vendor"))
+        if not info:
+            continue
         info["id"] = int(base)
         info["name"] = meta.get("name") or f"Item {base}"
         if ":" in key:
             info["name"] += f" (variant {key.split(':', 1)[1]})"
         info["quality"] = meta.get("quality")
         info["vendor"] = meta.get("vendor")
+        info["vendor_buy"] = meta.get("vbuy")
         icon = meta.get("icon")
         if icon and not icon.startswith("http"):  # bare icon name from an older cache
             icon = f"https://render.worldofwarcraft.com/classic1x-eu/icons/56/{icon}.jpg"
@@ -141,28 +154,42 @@ def build(cfg):
     cut = cfg.ah_cut
     deals, sells, flips = [], [], []
     for it in items:
-        if it["hours"] < MIN_HOURS or it["sold_per_day"] < MIN_SOLD_PER_DAY:
+        vendor = it.get("vendor") or 0
+        cur = it["cur_min"]
+        # Below what a vendor pays: a sure profit, however rarely it sells on the AH.
+        vendor_flip = bool(vendor and cur is not None and cur < vendor)
+        liquid = it["hours"] >= MIN_HOURS and it["sold_per_day"] >= MIN_SOLD_PER_DAY
+        if not (liquid or vendor_flip):
             continue
         market = it["market"]
-        if it["cur_min"] is not None and it["cur_min"] <= it["buy_below"]:
-            qty, cost = cheap_quantity(snapshot, it["key"], it["buy_below"])
-            # Don't buy more than roughly two days of sales.
-            take = min(qty, max(1, round(it["sold_per_day"] * 2))) if qty else 0
-            avg_cost = cost / qty if qty else it["cur_min"]
-            profit_unit = market * (1 - cut) - avg_cost
+        resale = it["resale"]
+        if cur is not None and (vendor_flip or cur <= it["buy_below"]):
+            limit = it["buy_below"] if liquid else vendor - 1
+            if vendor_flip:
+                limit = max(limit, vendor - 1)
+            qty, cost = cheap_quantity(snapshot, it["key"], limit)
+            # Vendors buy any amount; otherwise don't buy more than ~two days of sales.
+            vendor_sale = vendor >= market * (1 - cut) or not liquid
+            take = qty if vendor_sale else min(qty, max(1, round(it["sold_per_day"] * 2))) if qty else 0
+            avg_cost = cost / qty if qty else cur
+            profit_unit = resale - avg_cost
             if profit_unit > 0 and take:
                 # The individual cheap auctions (whole lots, cheapest first) for the budget planner.
                 lots = sorted((unit, n) for unit, n in snapshot.get(it["key"], ())
-                              if unit is not None and unit <= it["buy_below"])[:40]
+                              if unit is not None and unit <= limit)[:40]
                 deals.append({"key": it["key"], "qty_cheap": qty, "suggest_qty": take,
                               "lots": [list(lot) for lot in lots],
+                              "sell_net": resale,
+                              "sell_to": "vendor" if vendor_sale else "ah",
                               "profit_unit": rint(profit_unit),
                               "profit_total": rint(profit_unit * take),
                               "roi": round(profit_unit / avg_cost, 2) if avg_cost else None})
-        if it["cur_min"] is not None and it["cur_min"] >= it["sell_above"]:
-            sells.append({"key": it["key"], "premium": round(it["cur_min"] / market - 1, 3)})
+        if not liquid:
+            continue
+        if cur is not None and cur >= it["sell_above"] and cur * (1 - cut) > vendor:
+            sells.append({"key": it["key"], "premium": round(cur / market - 1, 3)})
         spread = it["sell_above"] * (1 - cut) - it["buy_below"]
-        if spread > 0:
+        if spread > 0 and it["sell_above"] * (1 - cut) > vendor:
             flips.append({"key": it["key"], "spread": rint(spread),
                           "score": rint(spread * min(it["sold_per_day"], 20))})
     deals.sort(key=lambda d: -d["profit_total"])

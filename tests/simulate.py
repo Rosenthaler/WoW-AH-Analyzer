@@ -28,7 +28,7 @@ def main(out):
           ["+10 Stamina", "", "plain", None], ["Requires Level 44", "", "req", None],
           ["Equip: Restores 3 mana per 5 sec.", "", "equip", None], ['"Simulated flavour text."', "", "desc", None]]
     names = {k: {"name": f"TEST vare {k}", "quality": random.randint(1, 4), "tried": 0, "icon": icon,
-                 "class": random.choice(["Armor", "Trade Goods", "Consumable"]), "tt": tt, "vendor": 6667, "v": 2}
+                 "class": random.choice(["Armor", "Trade Goods", "Consumable"]), "tt": tt, "vendor": int(items[k][0] * 0.3), "vbuy": int(items[k][0] * 1.2), "v": 4}
              for k in items}
     os.makedirs(data_dir, exist_ok=True)
     storage.write_json(os.path.join(data_dir, "items.json"), names)

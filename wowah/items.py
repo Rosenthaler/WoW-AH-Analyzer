@@ -17,7 +17,7 @@ from . import storage
 from . import wowhead
 from .blizzard import ApiError, USER_AGENT
 
-VERSION = 3              # bump to refetch every cached item
+VERSION = 4              # bump to refetch every cached item
 MAX_LOOKUPS = 4000
 LOOKUP_SECONDS = 300
 WORKERS = 12
@@ -91,6 +91,7 @@ def _fetch_blizzard(api, item_id, namespaces=(FOREVER,)):
             "name": data.get("name"),
             "quality": QUALITY.get((data.get("quality") or {}).get("type")),
             "vendor": data.get("sell_price"),
+            "vbuy": data.get("purchase_price"),
             "class": (data.get("item_class") or {}).get("name"),
             "subclass": (data.get("item_subclass") or {}).get("name"),
             "ilvl": data.get("level"),
@@ -138,7 +139,7 @@ def lookup(api, item_id, now_ts):
         if wh:
             # Classic Era data only fills in the category; stats come from Wowhead.
             classic = _try(_fetch_blizzard, api, item_id, (CLASSIC,)) or {}
-            entry = {**{k: classic.get(k) for k in ("class", "subclass", "stack", "ilvl") if classic.get(k) is not None}, **wh}
+            entry = {**{k: classic.get(k) for k in ("class", "subclass", "stack", "ilvl", "vbuy") if classic.get(k) is not None}, **wh}
             entry.setdefault("icon", classic.get("icon"))
     if not entry or not entry.get("name"):
         entry = _try(_fetch_blizzard, api, item_id, (CLASSIC,)) or entry
@@ -154,8 +155,6 @@ def needs_lookup(entry, now_ts):
         return True
     if entry.get("name") and entry.get("v") == VERSION:
         return False
-    if entry.get("name") and entry.get("v") == 2 and entry.get("src") == FOREVER:
-        return False  # Blizzard's own Forever data didn't change between versions
     if not entry.get("name") and entry.get("v") == VERSION:
         return now_ts - entry.get("tried", 0) > 7 * 86400  # retry unknown items weekly
     return True  # old cache format
