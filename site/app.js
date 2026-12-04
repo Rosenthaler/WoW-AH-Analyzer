@@ -36,7 +36,7 @@ function ago(iso) {
 }
 function iconHtml(it, big = false) {
   const q = `q${it.quality ?? 1}`;
-  return it.icon ? `<img class="icon ${big ? "big" : ""} ${q}" src="${esc(it.icon)}" alt="" loading="lazy">`
+  return it.icon ? `<img class="icon ${big ? "big" : ""} ${q}" src="${esc(it.icon)}" alt="" loading="lazy" onerror="this.removeAttribute('src')">`
     : `<span class="icon ${big ? "big" : ""} ${q}"></span>`;
 }
 const nameCell = (it) => `<span class="item" data-tip="${esc(it.key)}">${iconHtml(it)}<span class="iname q${it.quality ?? 1}">${esc(it.name)}</span></span>`;

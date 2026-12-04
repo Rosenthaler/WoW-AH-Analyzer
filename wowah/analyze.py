@@ -131,7 +131,10 @@ def build(cfg):
             info["name"] += f" (variant {key.split(':', 1)[1]})"
         info["quality"] = meta.get("quality")
         info["vendor"] = meta.get("vendor")
-        info["icon"] = meta.get("icon")
+        icon = meta.get("icon")
+        if icon and not icon.startswith("http"):  # bare icon name from an older cache
+            icon = f"https://render.worldofwarcraft.com/classic1x-eu/icons/56/{icon}.jpg"
+        info["icon"] = icon
         info["cls"] = meta.get("class")
         items.append(info)
 
