@@ -131,6 +131,8 @@ def build(cfg):
             info["name"] += f" (variant {key.split(':', 1)[1]})"
         info["quality"] = meta.get("quality")
         info["vendor"] = meta.get("vendor")
+        info["icon"] = meta.get("icon")
+        info["cls"] = meta.get("class")
         items.append(info)
 
     cut = cfg.ah_cut
@@ -221,6 +223,11 @@ def build(cfg):
         "market_pattern": market_pattern,
     }
     storage.write_json(os.path.join(out_dir, "summary.json"), summary, compact=True)
+    tooltips = {}
+    for it in shown:
+        meta = names.get(str(it["id"]), {})
+        tooltips[str(it["id"])] = {k: meta.get(k) for k in ("tt", "subclass", "ilvl", "req", "stack") if meta.get(k) is not None}
+    storage.write_json(os.path.join(out_dir, "tooltips.json"), tooltips, compact=True)
     print(f"Analyzed {len(items)} items from {len(stamps)} snapshots: "
           f"{len(deals)} deals, {len(sells)} sell signals, {len(flips)} flip candidates.")
 

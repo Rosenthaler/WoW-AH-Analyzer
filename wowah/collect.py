@@ -6,18 +6,12 @@ import json
 import os
 import re
 import sys
-import time
-import urllib.error
-import urllib.request
-from concurrent.futures import ThreadPoolExecutor
 
-from . import storage
-from .blizzard import ApiError, Blizzard, USER_AGENT
+from . import items, storage
+from .blizzard import ApiError, Blizzard
 from .config import Config
 
 TIME_LEFT_SOLD = {"VERY_LONG", "LONG"}  # disappearing before expiry => sold (or cancelled)
-MAX_NAME_LOOKUPS = 1500
-NAME_LOOKUP_SECONDS = 240
 
 
 def norm(text):
@@ -214,64 +208,6 @@ def summarize(flat, sold, ts):
 
 
 # --------------------------------------------------------------------------
-# Item names
-# --------------------------------------------------------------------------
-def fyi_item(item_id):
-    url = f"https://auctionhouse.fyi/api/v1/items/{item_id}"
-    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-    with urllib.request.urlopen(req, timeout=10) as resp:
-        data = json.load(resp)
-    item = data.get("item") or {}
-    return item.get("n"), item.get("q"), item.get("ic")
-
-
-QUALITY = {"POOR": 0, "COMMON": 1, "UNCOMMON": 2, "RARE": 3, "EPIC": 4, "LEGENDARY": 5, "ARTIFACT": 6}
-
-
-def update_names(api, data_dir, rows, now_ts):
-    path = os.path.join(data_dir, "items.json")
-    names = storage.read_json(path, {})
-    # Most traded first, so the names that matter arrive first.
-    wanted, seen = [], set()
-    for r in sorted(rows, key=lambda r: -(r["sold"] * 10 + r["qty"])):
-        base = r["item"].split(":")[0]
-        known = names.get(base)
-        if known and (known.get("name") or now_ts - known.get("tried", 0) < 7 * 86400):
-            continue
-        if base not in seen:
-            seen.add(base)
-            wanted.append(base)
-    def lookup(base):
-        entry = {"tried": now_ts}
-        try:
-            info = api.item(base)
-            entry.update(name=info.get("name"),
-                         quality=QUALITY.get((info.get("quality") or {}).get("type")),
-                         vendor=info.get("sell_price"))
-        except Exception:  # noqa: BLE001 - a missing name must never stop the run
-            pass
-        if not entry.get("name"):
-            try:
-                name, quality, icon = fyi_item(base)
-                entry.update(name=name, quality=quality, icon=icon)
-            except Exception:  # noqa: BLE001
-                pass
-        return base, entry
-
-    deadline = time.time() + NAME_LOOKUP_SECONDS
-    batch = wanted[:MAX_NAME_LOOKUPS]
-    with ThreadPoolExecutor(max_workers=8) as pool:
-        for i in range(0, len(batch), 40):
-            if time.time() > deadline:
-                break
-            for base, entry in pool.map(lookup, batch[i:i + 40]):
-                names[base] = entry
-    storage.write_json(path, names)
-    log(f"Item names: {sum(1 for v in names.values() if v.get('name'))} known, "
-        f"looked up {min(len(wanted), MAX_NAME_LOOKUPS)} this run")
-
-
-# --------------------------------------------------------------------------
 def main():
     cfg = Config()
     data_dir = cfg.data_dir
@@ -304,6 +240,7 @@ def main():
     if prev and prev.keys() == flat.keys():
         # Blizzard refreshes the data roughly once an hour; same auctions = same snapshot.
         log("Auction data identical to the previous snapshot; nothing new to store.")
+        items.update(api, data_dir, summarize(flat, {}, now_ts), now_ts, log)  # use the time for item lookups
         state.update(last_modified=last_modified)
         storage.write_json(state_path, state)
         return 0
@@ -314,7 +251,7 @@ def main():
     storage.write_json(prev_path, {"ts": now_ts, "auctions": {str(k): v for k, v in flat.items()}}, compact=True)
     storage.rebuild_daily_and_prune(data_dir, cfg.hourly_retention_days, now_ts)
 
-    update_names(api, data_dir, rows, now_ts)
+    items.update(api, data_dir, rows, now_ts, log)
 
     state.update(last_modified=last_modified, last_snapshot=now_ts,
                  last_auction_count=len(flat), region=cfg.region, faction=cfg.faction)

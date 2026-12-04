@@ -8,68 +8,80 @@
 </head>
 <body>
 <div class="viz-root">
-  <header>
-    <div>
-      <h1>WoW Forever AH-analyse</h1>
-      <p class="sub" id="meta">Indlæser …</p>
+  <header class="top">
+    <div class="brand">
+      <div class="crest" aria-hidden="true">⚖</div>
+      <div>
+        <h1>Auktionshus-analyse</h1>
+        <p class="sub" id="meta">Indlæser …</p>
+      </div>
     </div>
-    <input id="search" type="search" placeholder="Søg efter vare …" autocomplete="off">
+    <div class="search-wrap">
+      <input id="search" type="search" placeholder="Søg efter vare …" autocomplete="off">
+    </div>
   </header>
 
+  <section class="kpis" id="kpis"></section>
+
   <nav class="tabs" role="tablist">
-    <button data-tab="deals" class="active">Køb nu</button>
-    <button data-tab="sells">Sælg nu</button>
-    <button data-tab="flips">Bedste flip-varer</button>
-    <button data-tab="all">Alle varer</button>
+    <button data-tab="deals" class="active">Køb nu <span class="badge" id="n-deals"></span></button>
+    <button data-tab="sells">Sælg nu <span class="badge" id="n-sells"></span></button>
+    <button data-tab="flips">Flip-varer <span class="badge" id="n-flips"></span></button>
+    <button data-tab="all">Alle varer <span class="badge" id="n-all"></span></button>
     <button data-tab="patterns">Mønstre</button>
   </nav>
 
   <section id="panel-deals" class="panel active">
-    <p class="hint">Varer der lige nu ligger under <b>køb under</b>-prisen, og som sælger mindst én gang om dagen. Fortjeneste er efter 5 % AH-gebyr, hvis du sælger til normalprisen. Foreslået antal er højst cirka to dages salg.</p>
-    <div class="table-wrap"><table id="t-deals"></table></div>
+    <p class="hint">Varer der lige nu ligger under <b>køb under</b>-prisen og sælger mindst én gang om dagen. Fortjenesten er efter 5 % AH-gebyr, når du sælger til normalprisen. Foreslået antal er højst cirka to dages salg.</p>
+    <div class="card table-wrap"><table id="t-deals"></table></div>
   </section>
   <section id="panel-sells" class="panel">
-    <p class="hint">Varer hvor den billigste auktion lige nu ligger over <b>sælg over</b>-prisen. Har du dem på lager, er det et godt tidspunkt at sætte dem op.</p>
-    <div class="table-wrap"><table id="t-sells"></table></div>
+    <p class="hint">Den billigste auktion ligger over <b>sælg over</b>-prisen. Har du varen på lager, er det et godt tidspunkt at sætte den op.</p>
+    <div class="card table-wrap"><table id="t-sells"></table></div>
   </section>
   <section id="panel-flips" class="panel">
-    <p class="hint">Varer med stor afstand mellem en billig og en dyr time, ganget med hvor meget de sælger. Gode at holde øje med, også når de ikke er til salg billigt lige nu.</p>
-    <div class="table-wrap"><table id="t-flips"></table></div>
+    <p class="hint">Stor afstand mellem billige og dyre timer, ganget med hvor meget varen sælger. Gode at holde øje med, også når de ikke er billige lige nu.</p>
+    <div class="card table-wrap"><table id="t-flips"></table></div>
   </section>
   <section id="panel-all" class="panel">
-    <p class="hint">Alle varer sorteret efter hvor meget guld der omsættes om dagen. Klik på en kolonne for at sortere.</p>
-    <div class="table-wrap"><table id="t-all"></table></div>
+    <div class="filters">
+      <p class="hint">Sorteret efter omsætning pr. dag. Klik på en kolonne for at sortere.</p>
+      <select id="cls-filter"><option value="">Alle kategorier</option></select>
+    </div>
+    <div class="card table-wrap"><table id="t-all"></table></div>
   </section>
   <section id="panel-patterns" class="panel">
-    <p class="hint">Hele markedet samlet. Pris er i forhold til hver vares normalpris (100 % = normal). Tider er dansk tid.</p>
+    <p class="hint">Hele markedet samlet. Pris er i forhold til hver vares normalpris (100 % = normal). Grøn = billigt, rød = dyrt. Tider er dansk tid.</p>
     <div class="grid2">
-      <figure><figcaption>Prisniveau pr. ugedag</figcaption><div id="c-wd-price" class="chart"></div></figure>
-      <figure><figcaption>Omsætning pr. ugedag (estimeret)</figcaption><div id="c-wd-sold" class="chart"></div></figure>
-      <figure><figcaption>Prisniveau pr. time</figcaption><div id="c-h-price" class="chart"></div></figure>
-      <figure><figcaption>Omsætning pr. time (estimeret)</figcaption><div id="c-h-sold" class="chart"></div></figure>
+      <figure class="card"><figcaption>Prisniveau pr. ugedag</figcaption><div id="c-wd-price" class="chart"></div></figure>
+      <figure class="card"><figcaption>Omsætning pr. ugedag (estimeret)</figcaption><div id="c-wd-sold" class="chart"></div></figure>
+      <figure class="card"><figcaption>Prisniveau pr. time</figcaption><div id="c-h-price" class="chart"></div></figure>
+      <figure class="card"><figcaption>Omsætning pr. time (estimeret)</figcaption><div id="c-h-sold" class="chart"></div></figure>
     </div>
   </section>
 
-  <section id="detail" class="detail" hidden>
+  <div id="detail-backdrop" hidden></div>
+  <aside id="detail" class="detail" hidden aria-modal="true" role="dialog">
     <div class="detail-head">
-      <h2 id="d-name"></h2>
+      <div class="detail-title" id="d-title"></div>
       <button id="d-close" aria-label="Luk">✕</button>
     </div>
     <div class="tiles" id="d-tiles"></div>
     <div class="range" id="d-range">
-      <button data-range="hourly" class="active">Seneste 14 dage (time for time)</button>
-      <button data-range="daily">Hele historikken (pr. dag)</button>
+      <button data-range="hourly" class="active">14 dage, time for time</button>
+      <button data-range="daily">Hele historikken, pr. dag</button>
     </div>
     <figure><figcaption>Pris pr. stk.</figcaption><div id="c-price" class="chart tall"></div></figure>
-    <figure><figcaption>Antal udbudt</figcaption><div id="c-qty" class="chart"></div></figure>
+    <figure><figcaption>Antal udbudt</figcaption><div id="c-qty" class="chart short"></div></figure>
     <div class="grid2">
       <figure><figcaption>Pris pr. ugedag (100 % = normal)</figcaption><div id="c-item-wd" class="chart"></div></figure>
       <figure><figcaption>Pris pr. time (100 % = normal)</figcaption><div id="c-item-h" class="chart"></div></figure>
     </div>
-  </section>
+  </aside>
 
   <div id="tooltip" role="tooltip" hidden></div>
-  <footer>Data fra Blizzards WoW Forever API, hentet hver time. Salg er estimeret ud fra auktioner der forsvinder før tid, så annullerede auktioner tæller også med.</footer>
+  <div id="itemtip" class="wowtip" role="tooltip" hidden></div>
+  <footer>Data fra Blizzards WoW Forever API. Salg er estimeret ud fra auktioner der forsvinder før tid, så annullerede auktioner tæller også med. Ikke tilknyttet Blizzard Entertainment.</footer>
 </div>
 <script src="app.js"></script>
 </body>

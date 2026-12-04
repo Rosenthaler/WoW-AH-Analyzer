@@ -1,0 +1,179 @@
+"""Item names, icons and in-game style tooltip lines.
+
+Lookup order per item:
+  1. Blizzard static-forever namespace (Forever's own data)
+  2. Blizzard static-classic1x namespace (Classic Era; Forever is missing
+     many items there, but they share ids and texts)
+  3. auctionhouse.fyi (name only)
+"""
+import json
+import os
+import time
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor
+
+from . import storage
+from .blizzard import ApiError, USER_AGENT
+
+VERSION = 2              # bump to refetch every cached item
+MAX_LOOKUPS = 4000
+LOOKUP_SECONDS = 300
+WORKERS = 12
+QUALITY = {"POOR": 0, "COMMON": 1, "UNCOMMON": 2, "RARE": 3, "EPIC": 4, "LEGENDARY": 5, "ARTIFACT": 6, "HEIRLOOM": 7}
+NAMESPACES = ["static-forever", "static-classic1x"]
+
+
+def _color(display):
+    c = (display or {}).get("color")
+    if not c:
+        return None
+    rgb = (c.get("r"), c.get("g"), c.get("b"))
+    return None if rgb == (255, 255, 255) else "#%02x%02x%02x" % rgb
+
+
+def tooltip_lines(p):
+    """Turn a Blizzard preview_item into [[left, right, kind, color], ...].
+
+    kind: plain | equip (green) | desc (yellow flavour text) | req | red
+    """
+    lines = []
+
+    def add(left, right=None, kind="plain", color=None):
+        if left or right:
+            lines.append([left or "", right or "", kind, color])
+
+    add((p.get("binding") or {}).get("name"))
+    add(p.get("unique_equipped"))
+    if p.get("is_equippable") or p.get("inventory_type", {}).get("type") not in (None, "NON_EQUIP"):
+        slot = (p.get("inventory_type") or {}).get("name")
+        sub = None if p.get("is_subclass_hidden") else (p.get("item_subclass") or {}).get("name")
+        if slot != "Non-equippable":
+            add(slot, sub)
+    weapon = p.get("weapon") or {}
+    if weapon:
+        add((weapon.get("damage") or {}).get("display_string"),
+            (weapon.get("attack_speed") or {}).get("display_string"))
+        add((weapon.get("dps") or {}).get("display_string"))
+    add(((p.get("armor") or {}).get("display") or {}).get("display_string"))
+    add(((p.get("shield_block") or {}).get("display") or {}).get("display_string"))
+    for stat in p.get("stats") or []:
+        d = stat.get("display") or {}
+        add(d.get("display_string"), kind="equip" if stat.get("is_equip_bonus") else "plain", color=_color(d))
+    add((p.get("durability") or {}).get("display_string"))
+    req = p.get("requirements") or {}
+    for key in ("playable_classes", "playable_races", "level", "skill", "reputation", "ability"):
+        val = req.get(key) or {}
+        add(val.get("display_string"), kind="req")
+    item_level = (p.get("level") or {}).get("display_string")
+    if item_level:
+        add(item_level)
+    for spell in p.get("spells") or []:
+        add(spell.get("description"), kind="equip", color=_color(spell.get("display_color") and {"color": spell["display_color"]}))
+    if p.get("set"):
+        add((p["set"].get("display_string") or ""), kind="desc")
+    if p.get("description"):
+        add(f'"{p["description"]}"', kind="desc")
+    add(p.get("crafting_reagent"), kind="req")
+    return lines
+
+
+def _fetch_blizzard(api, item_id):
+    for ns in NAMESPACES:
+        try:
+            data, _ = api.get(f"/data/wow/item/{item_id}", ns)
+        except ApiError as err:
+            if err.status == 404:
+                continue
+            raise
+        entry = {
+            "name": data.get("name"),
+            "quality": QUALITY.get((data.get("quality") or {}).get("type")),
+            "vendor": data.get("sell_price"),
+            "class": (data.get("item_class") or {}).get("name"),
+            "subclass": (data.get("item_subclass") or {}).get("name"),
+            "ilvl": data.get("level"),
+            "req": data.get("required_level"),
+            "stack": data.get("is_stackable"),
+            "tt": tooltip_lines(data.get("preview_item") or {}),
+            "src": ns,
+        }
+        try:
+            media, _ = api.get(f"/data/wow/media/item/{item_id}", ns)
+            for asset in media.get("assets") or []:
+                if asset.get("key") == "icon":
+                    entry["icon"] = asset.get("value")
+        except ApiError:
+            pass
+        return entry
+    return None
+
+
+def _fetch_fyi(item_id):
+    url = f"https://auctionhouse.fyi/api/v1/items/{item_id}"
+    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    with urllib.request.urlopen(req, timeout=10) as resp:
+        data = json.load(resp)
+    item = data.get("item") or {}
+    if not item.get("n"):
+        return None
+    entry = {"name": item["n"], "quality": item.get("q"), "src": "auctionhouse.fyi"}
+    if item.get("ic"):
+        entry["icon"] = f"https://render.worldofwarcraft.com/classic1x-eu/icons/56/{item['ic']}.jpg"
+    return entry
+
+
+def lookup(api, item_id, now_ts):
+    entry = None
+    try:
+        entry = _fetch_blizzard(api, item_id)
+    except Exception:  # noqa: BLE001 - a missing name must never stop the run
+        entry = None
+    if not entry or not entry.get("name"):
+        try:
+            entry = _fetch_fyi(item_id) or entry
+        except Exception:  # noqa: BLE001
+            pass
+    entry = entry or {}
+    entry.update(tried=now_ts, v=VERSION)
+    return entry
+
+
+def needs_lookup(entry, now_ts):
+    if not entry:
+        return True
+    if entry.get("name") and entry.get("v") == VERSION:
+        return False
+    if not entry.get("name") and entry.get("v") == VERSION:
+        return now_ts - entry.get("tried", 0) > 7 * 86400  # retry unknown items weekly
+    return True  # old cache format
+
+
+def update(api, data_dir, rows, now_ts, log=print):
+    path = os.path.join(data_dir, "items.json")
+    cache = storage.read_json(path, {})
+    wanted, seen = [], set()
+    # Most traded first, so the items that matter get looked up first.
+    for r in sorted(rows, key=lambda r: -(r["sold"] * 10 + r["qty"])):
+        base = r["item"].split(":")[0]
+        if base in seen:
+            continue
+        seen.add(base)
+        if needs_lookup(cache.get(base), now_ts):
+            wanted.append(base)
+    deadline = time.time() + LOOKUP_SECONDS
+    batch = wanted[:MAX_LOOKUPS]
+    done = 0
+    with ThreadPoolExecutor(max_workers=WORKERS) as pool:
+        for i in range(0, len(batch), 60):
+            if time.time() > deadline:
+                break
+            for base, entry in zip(batch[i:i + 60], pool.map(lambda b: lookup(api, b, now_ts), batch[i:i + 60])):
+                old = cache.get(base) or {}
+                if not entry.get("name") and old.get("name"):
+                    entry = {**old, "tried": now_ts}  # keep what we had
+                cache[base] = entry
+                done += 1
+    storage.write_json(path, cache)
+    log(f"Items: {sum(1 for v in cache.values() if v.get('name'))} named, "
+        f"{sum(1 for v in cache.values() if v.get('tt') is not None)} with tooltip, "
+        f"looked up {done} of {len(wanted)} waiting")

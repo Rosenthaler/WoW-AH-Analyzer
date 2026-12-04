@@ -3,37 +3,55 @@
 
 const $ = (s) => document.querySelector(s);
 const WEEKDAYS = ["Man", "Tir", "Ons", "Tor", "Fre", "Lør", "Søn"];
+const HOURS = [...Array(24).keys()].map((h) => String(h).padStart(2, "0"));
 let SUMMARY = null;
 let ITEMS = {};
-let current = null; // {item, series, range}
+let TIPS = {};
+const SERIES = {};   // key -> promise of item history
+let current = null;  // {it, series, range}
 
 // ---------- formatting ----------
 function money(c, html = true) {
-  if (c === null || c === undefined) return "–";
+  if (c === null || c === undefined) return html ? '<span class="muted">–</span>' : "–";
   c = Math.round(c);
   const g = Math.floor(c / 10000), s = Math.floor((c % 10000) / 100), cu = c % 100;
-  const parts = [];
-  if (g) parts.push(html ? `<span class="g">${g.toLocaleString("da-DK")}g</span>` : `${g.toLocaleString("da-DK")}g`);
-  if (s || g) parts.push(`${s}s`);
-  if (!g) parts.push(`${cu}c`);
-  return parts.join(" ");
+  if (!html) return [g ? `${g.toLocaleString("da-DK")}g` : "", g || s ? `${s}s` : "", !g ? `${cu}c` : ""].filter(Boolean).join(" ");
+  let out = "";
+  if (g) out += `<span class="coin g">${g.toLocaleString("da-DK")}</span>`;
+  if (g || s) out += `<span class="coin s">${s}</span>`;
+  if (!g) out += `<span class="coin c">${cu}</span>`;
+  return `<span class="money">${out}</span>`;
 }
 const pct = (x, digits = 0) => (x === null || x === undefined ? "–" : `${(x * 100).toFixed(digits)} %`);
 const num = (x, d = 0) => (x === null || x === undefined ? "–" : Number(x).toLocaleString("da-DK", { maximumFractionDigits: d }));
-const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const dt = (ts) => new Date(ts * 1000).toLocaleString("da-DK", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
-const nameCell = (it) => `<span class="q${it.quality ?? 1}">${esc(it.name)}</span>`;
+function ago(iso) {
+  if (!iso) return "–";
+  const m = Math.round((Date.now() - Date.parse(iso)) / 60000);
+  if (m < 1) return "lige nu";
+  if (m < 60) return `${m} min siden`;
+  const h = Math.floor(m / 60);
+  return h < 24 ? `${h} t ${m % 60} min siden` : `${Math.floor(h / 24)} dage siden`;
+}
+function iconHtml(it, big = false) {
+  const q = `q${it.quality ?? 1}`;
+  return it.icon ? `<img class="icon ${big ? "big" : ""} ${q}" src="${esc(it.icon)}" alt="" loading="lazy">`
+    : `<span class="icon ${big ? "big" : ""} ${q}"></span>`;
+}
+const nameCell = (it) => `<span class="item" data-tip="${esc(it.key)}">${iconHtml(it)}<span class="iname q${it.quality ?? 1}">${esc(it.name)}</span></span>`;
 
 // ---------- tables ----------
-function table(el, columns, rows, empty) {
-  let sortKey = null, dir = -1;
+function table(el, columns, rows, empty, defaultSort = null) {
+  let sortKey = defaultSort, dir = -1;
   function render() {
-    const data = sortKey ? [...rows].sort((a, b) => {
-      const va = columns.find((c) => c.key === sortKey).sort(a), vb = columns.find((c) => c.key === sortKey).sort(b);
+    const c = columns.find((x) => x.key === sortKey);
+    const data = c ? [...rows].sort((a, b) => {
+      const va = c.sort(a), vb = c.sort(b);
       return (va > vb ? 1 : va < vb ? -1 : 0) * dir;
     }) : rows;
-    el.innerHTML = `<thead><tr>${columns.map((c) => `<th data-k="${c.key}">${c.label}${sortKey === c.key ? (dir < 0 ? " ▾" : " ▴") : ""}</th>`).join("")}</tr></thead>
-      <tbody>${data.length ? data.slice(0, 500).map((r) => `<tr data-key="${esc(r.key)}">${columns.map((c) => `<td class="${c.cls || ""}">${c.fmt(r)}</td>`).join("")}</tr>`).join("")
+    el.innerHTML = `<thead><tr>${columns.map((x) => `<th data-k="${x.key}">${x.label}${sortKey === x.key ? (dir < 0 ? " ▾" : " ▴") : ""}</th>`).join("")}</tr></thead>
+      <tbody>${data.length ? data.slice(0, 400).map((r) => `<tr data-key="${esc(r.key)}">${columns.map((x) => `<td class="${x.cls || ""}">${x.fmt(r)}</td>`).join("")}</tr>`).join("")
       : `<tr><td class="empty" colspan="${columns.length}">${empty}</td></tr>`}</tbody>`;
     el.querySelectorAll("th").forEach((th) => th.onclick = () => {
       const k = th.dataset.k; dir = sortKey === k ? -dir : -1; sortKey = k; render();
@@ -43,51 +61,111 @@ function table(el, columns, rows, empty) {
   render();
 }
 
+const I = (r) => ITEMS[r.key];
 const col = {
-  name: { key: "name", label: "Vare", fmt: (r) => nameCell(ITEMS[r.key]), sort: (r) => ITEMS[r.key].name },
-  cur: { key: "cur", label: "Billigste nu", cls: "money", fmt: (r) => money(ITEMS[r.key].cur_min), sort: (r) => ITEMS[r.key].cur_min ?? 0 },
-  market: { key: "market", label: "Normalpris", cls: "money", fmt: (r) => money(ITEMS[r.key].market), sort: (r) => ITEMS[r.key].market },
-  buy: { key: "buy", label: "Køb under", cls: "money", fmt: (r) => money(ITEMS[r.key].buy_below), sort: (r) => ITEMS[r.key].buy_below },
-  sell: { key: "sell", label: "Sælg over", cls: "money", fmt: (r) => money(ITEMS[r.key].sell_above), sort: (r) => ITEMS[r.key].sell_above },
-  sold: { key: "sold", label: "Salg/dag", fmt: (r) => num(ITEMS[r.key].sold_per_day, 1), sort: (r) => ITEMS[r.key].sold_per_day },
-  gold: { key: "goldday", label: "Omsætning/dag", cls: "money", fmt: (r) => money(ITEMS[r.key].gold_per_day), sort: (r) => ITEMS[r.key].gold_per_day },
-  vol: { key: "vol", label: "Udsving", fmt: (r) => pct(ITEMS[r.key].volatility), sort: (r) => ITEMS[r.key].volatility ?? 0 },
-  qty: { key: "qty", label: "Udbudt", fmt: (r) => num(ITEMS[r.key].cur_qty), sort: (r) => ITEMS[r.key].cur_qty },
-  vs: { key: "vs", label: "Nu vs. normal", fmt: (r) => { const v = ITEMS[r.key].cur_vs_market; return v ? `<span class="${v < 1 ? "good" : "bad"}">${pct(v)}</span>` : "–"; }, sort: (r) => ITEMS[r.key].cur_vs_market ?? 9 },
+  name: { key: "name", label: "Vare", fmt: (r) => nameCell(I(r)), sort: (r) => I(r).name },
+  cur: { key: "cur", label: "Billigste nu", fmt: (r) => money(I(r).cur_min), sort: (r) => I(r).cur_min ?? 0 },
+  market: { key: "market", label: "Normalpris", fmt: (r) => money(I(r).market), sort: (r) => I(r).market },
+  buy: { key: "buy", label: "Køb under", fmt: (r) => money(I(r).buy_below), sort: (r) => I(r).buy_below },
+  sell: { key: "sell", label: "Sælg over", fmt: (r) => money(I(r).sell_above), sort: (r) => I(r).sell_above },
+  sold: { key: "sold", label: "Salg/dag", fmt: (r) => num(I(r).sold_per_day, 1), sort: (r) => I(r).sold_per_day },
+  gold: { key: "goldday", label: "Omsætning/dag", fmt: (r) => money(I(r).gold_per_day), sort: (r) => I(r).gold_per_day },
+  vol: { key: "vol", label: "Udsving", fmt: (r) => pct(I(r).volatility), sort: (r) => I(r).volatility ?? 0 },
+  qty: { key: "qty", label: "Udbudt", fmt: (r) => num(I(r).cur_qty), sort: (r) => I(r).cur_qty },
+  vs: { key: "vs", label: "Nu vs. normal", fmt: (r) => { const v = I(r).cur_vs_market; return v ? `<span class="pill ${v < 1 ? "good" : "bad"}">${v < 1 ? "" : "+"}${pct(v - 1)}</span>` : "–"; }, sort: (r) => I(r).cur_vs_market ?? 9 },
 };
 
-function renderTables(filter = "") {
-  const f = filter.trim().toLowerCase();
-  const match = (r) => !f || ITEMS[r.key].name.toLowerCase().includes(f) || String(ITEMS[r.key].id) === f;
-  const waiting = SUMMARY.hours_of_data < 12 ? `Der er kun ${SUMMARY.hours_of_data} timers data endnu. Anbefalinger kommer efter ca. 12 timer og bliver bedre efter en uge.` : null;
+function renderTables() {
+  const f = $("#search").value.trim().toLowerCase();
+  const cls = $("#cls-filter").value;
+  const match = (r) => !f || I(r).name.toLowerCase().includes(f) || String(I(r).id) === f;
+  const waiting = SUMMARY.hours_of_data < 12 ? `Der er kun ${SUMMARY.hours_of_data} snapshots endnu. Anbefalinger kommer efter ca. 12 timer og bliver bedre efter en uge.` : null;
+  const deals = SUMMARY.deals.filter(match), sells = SUMMARY.sells.filter(match), flips = SUMMARY.flips.filter(match);
+  const all = SUMMARY.items.map((it) => ({ key: it.key })).filter((r) => match(r) && (!cls || I(r).cls === cls));
+  $("#n-deals").textContent = deals.length || ""; $("#n-sells").textContent = sells.length || "";
+  $("#n-flips").textContent = flips.length || ""; $("#n-all").textContent = all.length ? num(all.length) : "";
   table($("#t-deals"), [col.name, col.cur, col.buy, col.market,
-    { key: "pu", label: "Fortjeneste/stk.", cls: "money good", fmt: (r) => money(r.profit_unit), sort: (r) => r.profit_unit },
-    { key: "n", label: "Køb antal", fmt: (r) => `${num(r.suggest_qty)} <span class="sub">af ${num(r.qty_cheap)}</span>`, sort: (r) => r.suggest_qty },
-    { key: "pt", label: "Fortjeneste i alt", cls: "money good", fmt: (r) => money(r.profit_total), sort: (r) => r.profit_total },
-    { key: "roi", label: "Afkast", fmt: (r) => pct(r.roi), sort: (r) => r.roi }, col.sold],
-    SUMMARY.deals.filter(match), waiting || "Ingen gode køb lige nu. Kig igen om en time.");
+    { key: "pu", label: "Fortjeneste/stk.", cls: "good", fmt: (r) => money(r.profit_unit), sort: (r) => r.profit_unit },
+    { key: "n", label: "Køb antal", fmt: (r) => `${num(r.suggest_qty)} <span class="muted">af ${num(r.qty_cheap)}</span>`, sort: (r) => r.suggest_qty },
+    { key: "pt", label: "Fortjeneste i alt", fmt: (r) => money(r.profit_total), sort: (r) => r.profit_total },
+    { key: "roi", label: "Afkast", fmt: (r) => `<span class="pill good">${pct(r.roi)}</span>`, sort: (r) => r.roi }, col.sold],
+    deals, waiting || "Ingen gode køb lige nu. Kig igen om lidt.");
   table($("#t-sells"), [col.name, col.cur, col.sell, col.market,
-    { key: "pr", label: "Over normal", cls: "good", fmt: (r) => `+${pct(r.premium)}`, sort: (r) => r.premium }, col.sold, col.qty],
-    SUMMARY.sells.filter(match), waiting || "Ingen varer er dyre lige nu.");
+    { key: "pr", label: "Over normal", fmt: (r) => `<span class="pill good">+${pct(r.premium)}</span>`, sort: (r) => r.premium }, col.sold, col.qty],
+    sells, waiting || "Ingen varer er dyre lige nu.");
   table($("#t-flips"), [col.name, col.buy, col.sell,
-    { key: "sp", label: "Margin/stk.", cls: "money good", fmt: (r) => money(r.spread), sort: (r) => r.spread },
+    { key: "sp", label: "Margin/stk.", cls: "good", fmt: (r) => money(r.spread), sort: (r) => r.spread },
     col.sold, col.vol, col.cur, col.vs],
-    SUMMARY.flips.filter(match), waiting || "Ingen kandidater endnu.");
+    flips, waiting || "Ingen kandidater endnu.");
   table($("#t-all"), [col.name, col.cur, col.market, col.buy, col.sell, col.vs, col.sold, col.gold, col.vol, col.qty],
-    SUMMARY.items.map((it) => ({ key: it.key })).filter(match), "Ingen varer fundet.");
+    all, "Ingen varer fundet.");
 }
 
-// ---------- tooltip ----------
+// ---------- chart tooltip ----------
 const tip = $("#tooltip");
-function showTip(evt, html) {
-  tip.innerHTML = html; tip.hidden = false;
-  const w = tip.offsetWidth, h = tip.offsetHeight;
-  let x = evt.clientX + 14, y = evt.clientY + 14;
-  if (x + w > innerWidth - 8) x = evt.clientX - w - 14;
-  if (y + h > innerHeight - 8) y = evt.clientY - h - 14;
-  tip.style.left = `${x}px`; tip.style.top = `${y}px`;
+function place(el, evt) {
+  const w = el.offsetWidth, h = el.offsetHeight;
+  let x = evt.clientX + 16, y = evt.clientY + 16;
+  if (x + w > innerWidth - 8) x = evt.clientX - w - 16;
+  if (y + h > innerHeight - 8) y = Math.max(8, innerHeight - h - 8);
+  el.style.left = `${x}px`; el.style.top = `${y}px`;
 }
+function showTip(evt, html) { tip.innerHTML = html; tip.hidden = false; place(tip, evt); }
 const hideTip = () => { tip.hidden = true; };
+
+// ---------- item history (lazy, cached) ----------
+function loadSeries(key) {
+  const it = ITEMS[key];
+  if (!it?.has_chart) return Promise.resolve(null);
+  if (!SERIES[key]) SERIES[key] = fetch(`data/items/${key.replace(":", "_")}.json`).then((r) => r.json()).catch(() => null);
+  return SERIES[key];
+}
+
+// ---------- in-game style item tooltip ----------
+const itip = $("#itemtip");
+let tipKey = null;
+function sparkline(rows) {
+  const pts = rows.filter((r) => r[2] !== null);
+  if (pts.length < 2) return "";
+  const xs = pts.map((r) => r[0]), ys = pts.map((r) => r[2]);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const W = 296, H = 42;
+  const sx = (x) => ((x - x0) / (x1 - x0 || 1)) * W, sy = (y) => H - 3 - ((y - y0) / (y1 - y0 || 1)) * (H - 6);
+  const d = pts.map((r, i) => `${i ? "L" : "M"}${sx(r[0]).toFixed(1)},${sy(r[2]).toFixed(1)}`).join("");
+  return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none"><path d="${d}" fill="none" stroke="#ffd100" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg>`;
+}
+function itemTipHtml(it, series) {
+  const t = TIPS[it.id] || {};
+  const lines = (t.tt || []).map(([l, r, kind, color]) =>
+    `<div class="line ${kind}"${color ? ` style="color:${color}"` : ""}><span>${esc(l)}</span>${r ? `<span>${esc(r)}</span>` : ""}</div>`).join("");
+  const sub = !t.tt && (it.cls || t.subclass) ? `<div class="line">${esc([it.cls, t.subclass].filter(Boolean).join(" · "))}</div>` : "";
+  const vendor = it.vendor ? `<div class="line sell"><span>Sælges til forhandler: ${money(it.vendor)}</span></div>` : "";
+  const hourly = series?.hourly || [];
+  return `<div class="head">${iconHtml(it, true)}<div><div class="tname q${it.quality ?? 1}">${esc(it.name)}</div>${sub}${lines}${vendor}</div></div>
+    <hr><div class="ah-title">Auktionshus</div>
+    <div class="kv"><span>Billigste nu</span><b>${money(it.cur_min)}</b></div>
+    <div class="kv"><span>Normalpris</span><b>${money(it.market)}</b></div>
+    <div class="kv"><span>Køb under / sælg over</span><b>${money(it.buy_below)} / ${money(it.sell_above)}</b></div>
+    <div class="kv"><span>Salg pr. dag (est.)</span><b>${num(it.sold_per_day, 1)}</b></div>
+    <div class="kv"><span>Udbudt nu</span><b>${num(it.cur_qty)}</b></div>
+    ${series === undefined ? '<div class="loading">Henter prisgraf …</div>' : hourly.length > 1 ? `<div class="spark">${sparkline(hourly)}</div><div class="loading">Markedspris, seneste ${Math.round(hourly.length / 24) || 1} dage</div>` : ""}`;
+}
+function showItemTip(key, evt) {
+  const it = ITEMS[key];
+  if (!it) return;
+  tipKey = key;
+  itip.innerHTML = itemTipHtml(it, undefined); itip.hidden = false; place(itip, evt);
+  loadSeries(key).then((s) => { if (tipKey === key) { itip.innerHTML = itemTipHtml(it, s); } });
+}
+document.addEventListener("mouseover", (e) => {
+  const el = e.target.closest?.("[data-tip]");
+  if (el) showItemTip(el.dataset.tip, e);
+});
+document.addEventListener("mousemove", (e) => { if (!itip.hidden) place(itip, e); });
+document.addEventListener("mouseout", (e) => {
+  const el = e.target.closest?.("[data-tip]");
+  if (el && !el.contains(e.relatedTarget)) { itip.hidden = true; tipKey = null; }
+});
 
 // ---------- charts (SVG) ----------
 const NS = "http://www.w3.org/2000/svg";
@@ -210,28 +288,36 @@ function barChart(el, labels, values, { fmt, tipFmt, baseline = 0, color = "var(
   });
 }
 
-// ---------- item detail ----------
+// ---------- item detail drawer ----------
 async function openItem(key) {
   const it = ITEMS[key];
   if (!it) return;
-  const d = $("#detail");
-  d.hidden = false;
-  $("#d-name").innerHTML = `${nameCell(it)} <a class="sub" href="https://www.wowhead.com/item=${it.id}" target="_blank" rel="noopener">wowhead</a>`;
+  itip.hidden = true;
+  $("#detail").hidden = false; $("#detail-backdrop").hidden = false;
+  document.body.style.overflow = "hidden";
+  const t = TIPS[it.id] || {};
+  $("#d-title").innerHTML = `${iconHtml(it, true)}<div><h2 class="q${it.quality ?? 1}" data-tip="${esc(key)}">${esc(it.name)}</h2>
+    <div class="meta">${esc([it.cls, t.subclass, t.req ? `kræver level ${t.req}` : null].filter(Boolean).join(" · "))}
+    · <a href="https://www.wowhead.com/classic/item=${it.id}" target="_blank" rel="noopener">Wowhead</a></div></div>`;
   const tiles = [
     ["Billigste nu", money(it.cur_min)], ["Normalpris", money(it.market)],
     ["Køb under", money(it.buy_below)], ["Sælg over", money(it.sell_above)],
-    ["Salg pr. dag (est.)", num(it.sold_per_day, 1)], ["Udbudt nu", num(it.cur_qty)],
-    ["Udsving", pct(it.volatility)], ["Forhandlerpris", it.vendor ? money(it.vendor) : "–"],
+    ["Salg pr. dag (est.)", num(it.sold_per_day, 1)], ["Omsætning pr. dag", money(it.gold_per_day)],
+    ["Udbudt nu", num(it.cur_qty)], ["Udsving", pct(it.volatility)],
+    ["Forhandlerpris", money(it.vendor || null)],
   ];
-  $("#d-tiles").innerHTML = tiles.map(([l, v]) => `<div class="tile"><div class="label">${l}</div><div class="value money">${v}</div></div>`).join("");
-  let series = null;
-  if (it.has_chart) {
-    try { series = await (await fetch(`data/items/${key.replace(":", "_")}.json`)).json(); } catch (e) { series = null; }
-  }
-  current = { it, series, range: current?.range || "hourly" };
+  $("#d-tiles").innerHTML = tiles.map(([l, v]) => `<div class="tile"><div class="label">${l}</div><div class="value">${v}</div></div>`).join("");
+  current = { it, series: null, range: current?.range || "hourly" };
   drawDetail();
-  d.scrollIntoView({ behavior: "smooth", block: "start" });
+  current.series = await loadSeries(key);
+  if (current?.it === it) drawDetail();
 }
+function closeItem() {
+  $("#detail").hidden = true; $("#detail-backdrop").hidden = true; document.body.style.overflow = ""; current = null;
+}
+
+const relFmt = (v) => `${Math.round(v * 100)} %`;
+const colorize = (vals) => Object.fromEntries(vals.map((v, i) => [i, v !== null && v < 1 ? "var(--good)" : "var(--critical)"]));
 
 function drawDetail() {
   if (!current) return;
@@ -240,7 +326,8 @@ function drawDetail() {
   document.querySelectorAll("#detail .legend").forEach((l) => l.remove());
   const rows = series ? series[range] : [];
   const xOf = range === "hourly" ? (r) => r[0] : (r) => Date.parse(r[0] + "T12:00:00Z") / 1000;
-  const xFmt = (x, long) => long ? dt(x) : new Date(x * 1000).toLocaleDateString("da-DK", { day: "numeric", month: "short" });
+  const xFmt = (x, long) => long ? (range === "hourly" ? dt(x) : new Date(x * 1000).toLocaleDateString("da-DK", { weekday: "short", day: "numeric", month: "short" }))
+    : new Date(x * 1000).toLocaleDateString("da-DK", { day: "numeric", month: "short" });
   lineChart($("#c-price"), [
     { name: "Billigste", color: "var(--series-1)", pts: rows.map((r) => [xOf(r), r[1]]) },
     { name: "Markedspris (10 % billigste)", color: "var(--series-2)", pts: rows.map((r) => [xOf(r), r[2]]) },
@@ -250,22 +337,29 @@ function drawDetail() {
   ], { xFmt, yFmt: shortMoney, tipFmt: (v) => money(v, false) });
   lineChart($("#c-qty"), [{ name: "Antal udbudt", color: "var(--series-1)", pts: rows.map((r) => [xOf(r), r[4]]) }], [],
     { xFmt, yFmt: (v) => num(v), tipFmt: (v) => num(v), yZero: true });
-  const relFmt = (v) => `${Math.round(v * 100)} %`;
-  const colorize = (vals) => Object.fromEntries(vals.map((v, i) => [i, v !== null && v < 1 ? "var(--good)" : "var(--critical)"]));
   barChart($("#c-item-wd"), WEEKDAYS, it.weekday, { fmt: relFmt, tipFmt: relFmt, baseline: 1, highlight: colorize(it.weekday) });
-  barChart($("#c-item-h"), [...Array(24).keys()].map((h) => String(h).padStart(2, "0")), it.hour, { fmt: relFmt, tipFmt: relFmt, baseline: 1, highlight: colorize(it.hour) });
+  barChart($("#c-item-h"), HOURS, it.hour, { fmt: relFmt, tipFmt: relFmt, baseline: 1, highlight: colorize(it.hour) });
 }
 
 function drawPatterns() {
   const p = SUMMARY.market_pattern;
-  const relFmt = (v) => `${Math.round(v * 100)} %`;
-  const colorize = (vals) => Object.fromEntries(vals.map((v, i) => [i, v !== null && v < 1 ? "var(--good)" : "var(--critical)"]));
-  const hours = [...Array(24).keys()].map((h) => String(h).padStart(2, "0"));
-  barChart($("#c-wd-price"), WEEKDAYS, p.weekday_price, { fmt: relFmt, tipFmt: (v) => `${relFmt(v)} af normalpris (grøn = billigt, godt at købe)`, baseline: 1, highlight: colorize(p.weekday_price) });
-  barChart($("#c-h-price"), hours, p.hour_price, { fmt: relFmt, tipFmt: (v) => `${relFmt(v)} af normalpris`, baseline: 1, highlight: colorize(p.hour_price) });
+  barChart($("#c-wd-price"), WEEKDAYS, p.weekday_price, { fmt: relFmt, tipFmt: (v) => `${relFmt(v)} af normalpris`, baseline: 1, highlight: colorize(p.weekday_price) });
+  barChart($("#c-h-price"), HOURS, p.hour_price, { fmt: relFmt, tipFmt: (v) => `${relFmt(v)} af normalpris`, baseline: 1, highlight: colorize(p.hour_price) });
   const nz = (a) => a.map((v) => (v ? v : null));
   barChart($("#c-wd-sold"), WEEKDAYS, nz(p.weekday_sold), { fmt: shortMoney, tipFmt: (v) => money(v, false) });
-  barChart($("#c-h-sold"), hours, nz(p.hour_sold), { fmt: shortMoney, tipFmt: (v) => money(v, false) });
+  barChart($("#c-h-sold"), HOURS, nz(p.hour_sold), { fmt: shortMoney, tipFmt: (v) => money(v, false) });
+}
+
+function renderKpis() {
+  const s = SUMMARY;
+  const turnover = s.items.reduce((a, it) => a + (it.gold_per_day || 0), 0);
+  const k = [
+    ["Seneste scanning", ago(s.last_snapshot), s.last_snapshot ? new Date(s.last_snapshot).toLocaleString("da-DK", { weekday: "short", hour: "2-digit", minute: "2-digit" }) : ""],
+    ["Auktioner", num(s.auctions), `${num(s.items.length)} varer`],
+    ["Omsætning pr. dag", money(turnover), "estimeret, hele huset"],
+    ["Historik", `${num(s.hours_of_data)} scanninger`, s.first_snapshot ? `siden ${new Date(s.first_snapshot).toLocaleDateString("da-DK", { day: "numeric", month: "short" })}` : ""],
+  ];
+  $("#kpis").innerHTML = k.map(([l, v, n]) => `<div class="kpi"><div class="label">${l}</div><div class="value">${v}</div><div class="note">${n}</div></div>`).join("");
 }
 
 // ---------- boot ----------
@@ -276,20 +370,26 @@ async function boot() {
     $("#meta").textContent = "Ingen data endnu. Første kørsel af collectoren er ikke færdig.";
     return;
   }
+  try { TIPS = await (await fetch("data/tooltips.json", { cache: "no-store" })).json(); } catch (e) { TIPS = {}; }
   ITEMS = Object.fromEntries(SUMMARY.items.map((it) => [it.key, it]));
-  const last = SUMMARY.last_snapshot ? new Date(SUMMARY.last_snapshot).toLocaleString("da-DK", { dateStyle: "medium", timeStyle: "short" }) : "–";
-  const house = SUMMARY.house ? `${SUMMARY.house}` : `${SUMMARY.ruleset || ""} ${SUMMARY.faction}`;
-  $("#meta").textContent = `${SUMMARY.region.toUpperCase()} · ${house} · seneste data ${last} · ${SUMMARY.hours_of_data} timers historik · ${num(SUMMARY.auctions)} auktioner · ${num(SUMMARY.items.length)} varer`;
+  const house = SUMMARY.ruleset ? `${SUMMARY.ruleset} · ${SUMMARY.faction[0].toUpperCase()}${SUMMARY.faction.slice(1)}` : SUMMARY.faction;
+  $("#meta").textContent = `WoW Forever · ${SUMMARY.region.toUpperCase()} · ${house}`;
+  const classes = [...new Set(SUMMARY.items.map((it) => it.cls).filter(Boolean))].sort();
+  $("#cls-filter").innerHTML += classes.map((c) => `<option>${esc(c)}</option>`).join("");
+  renderKpis();
   renderTables();
-  drawPatterns();
-  $("#search").addEventListener("input", (e) => renderTables(e.target.value));
+  $("#search").addEventListener("input", renderTables);
+  $("#cls-filter").addEventListener("change", renderTables);
   document.querySelectorAll(".tabs button").forEach((b) => b.onclick = () => {
     document.querySelectorAll(".tabs button").forEach((x) => x.classList.toggle("active", x === b));
     document.querySelectorAll(".panel").forEach((p) => p.classList.toggle("active", p.id === `panel-${b.dataset.tab}`));
     if (b.dataset.tab === "patterns") drawPatterns();
   });
   document.querySelectorAll("#d-range button").forEach((b) => b.onclick = () => { current.range = b.dataset.range; drawDetail(); });
-  $("#d-close").onclick = () => { $("#detail").hidden = true; current = null; };
-  let t; addEventListener("resize", () => { clearTimeout(t); t = setTimeout(() => { drawPatterns(); drawDetail(); }, 150); });
+  $("#d-close").onclick = closeItem;
+  $("#detail-backdrop").onclick = closeItem;
+  addEventListener("keydown", (e) => { if (e.key === "Escape") closeItem(); });
+  let t; addEventListener("resize", () => { clearTimeout(t); t = setTimeout(() => { if ($("#panel-patterns").classList.contains("active")) drawPatterns(); drawDetail(); }, 150); });
+  setInterval(renderKpis, 60000);
 }
 boot();

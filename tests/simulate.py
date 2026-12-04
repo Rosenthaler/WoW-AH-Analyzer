@@ -22,7 +22,14 @@ def main(out):
     data_dir, site_dir = os.path.join(out, "data"), os.path.join(out, "site")
     shutil.copytree(os.path.join(os.path.dirname(__file__), "..", "site"), site_dir)
     items = {str(1000 + i): (random.choice([500, 2500, 12000, 80000, 450000]), random.uniform(0.3, 3)) for i in range(60)}
-    names = {k: {"name": f"TEST vare {k}", "quality": random.randint(1, 4), "tried": 0} for k in items}
+    icon = ("data:image/svg+xml," + "%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E"
+            "%3Crect width='10' height='10' fill='%23345'/%3E%3Ccircle cx='5' cy='5' r='3' fill='%23c93'/%3E%3C/svg%3E")
+    tt = [["Binds when equipped", "", "plain", None], ["Back", "", "plain", None], ["32 Armor", "", "plain", None],
+          ["+10 Stamina", "", "plain", None], ["Requires Level 44", "", "req", None],
+          ["Equip: Restores 3 mana per 5 sec.", "", "equip", None], ['"Simulated flavour text."', "", "desc", None]]
+    names = {k: {"name": f"TEST vare {k}", "quality": random.randint(1, 4), "tried": 0, "icon": icon,
+                 "class": random.choice(["Armor", "Trade Goods", "Consumable"]), "tt": tt, "vendor": 6667, "v": 2}
+             for k in items}
     os.makedirs(data_dir, exist_ok=True)
     storage.write_json(os.path.join(data_dir, "items.json"), names)
     storage.write_json(os.path.join(data_dir, "state.json"), {"house_name": "SIMULERET", "last_auction_count": 0})
