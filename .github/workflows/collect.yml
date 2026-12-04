@@ -5,7 +5,7 @@ on:
     # Twice an hour: GitHub often starts scheduled runs late or drops some.
     # Blizzard refreshes about once an hour, and a run that finds the same
     # data as last time stores nothing.
-    - cron: "17,47 * * * *"
+    - cron: "00,30 * * * *"
   workflow_dispatch:
 
 permissions:
