@@ -12,7 +12,7 @@ Standard er **EU · PvP · Alliance**.
    billigste pris, markedspris (10 % billigste), median, antal udbudt og et estimat af hvor meget der er solgt
    (auktioner der forsvinder før deres tid er gået ud).
 3. Historikken ligger på branchen `data` som komprimerede CSV-filer. Branchen har altid kun ét commit,
-   så repoet ikke vokser hver time. Timedata gemmes i 30 dage, dagsdata for altid.
+   så repoet ikke vokser hver time. Timedata gemmes i 16 dage, dagsdata for altid.
 4. `wowah/analyze.py` beregner normalpris, udsving, salg pr. dag, pris pr. ugedag/time og
    **køb under** / **sælg over**-priser og skriver dashboardets data.
 5. Dashboardet (`site/`) bliver lagt på GitHub Pages.

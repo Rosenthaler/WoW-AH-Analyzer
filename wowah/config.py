@@ -31,6 +31,6 @@ class Config:
     client_id: str = field(default_factory=lambda: os.environ.get("BLIZZARD_CLIENT_ID", ""))
     client_secret: str = field(default_factory=lambda: os.environ.get("BLIZZARD_CLIENT_SECRET", ""))
     # How long hourly rows are kept before only the daily summary remains.
-    hourly_retention_days: int = 30
+    hourly_retention_days: int = 16
     # How many hours of history the analysis looks at.
     analysis_days: int = 14

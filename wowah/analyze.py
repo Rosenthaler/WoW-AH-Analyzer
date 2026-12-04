@@ -15,6 +15,7 @@ MIN_HOURS = 12          # hourly points before an item gets recommendations
 MIN_SOLD_PER_DAY = 1.0  # liquidity floor for buy/sell lists
 TARGET_MARGIN = 0.15    # wanted profit on top of the AH cut
 MAX_ITEM_FILES = 2000
+MAX_SUMMARY_ITEMS = 3000
 
 
 def quantile(values, q):
@@ -89,8 +90,8 @@ def analyze_item(key, rows, last_rows_by_item, cfg, tz, days_covered):
 def cheap_quantity(snapshot, key, limit):
     """Units listed at or below `limit`, and what they cost in total."""
     qty = cost = 0
-    for k, unit, n, _left in snapshot.values():
-        if k == key and unit is not None and unit <= limit:
+    for unit, n in snapshot.get(key, ()):
+        if unit is not None and unit <= limit:
             qty += n
             cost += unit * n
     return qty, cost
@@ -105,7 +106,9 @@ def build(cfg):
     names = storage.read_json(os.path.join(data_dir, "items.json"), {})
     state = storage.read_json(os.path.join(data_dir, "state.json"), {})
     snap_raw = storage.read_json(os.path.join(data_dir, "last_snapshot.json.gz"), {})
-    snapshot = {k: tuple(v) for k, v in snap_raw.get("auctions", {}).items()}
+    snapshot = {}
+    for k, unit, n, _left in snap_raw.get("auctions", {}).values():
+        snapshot.setdefault(k, []).append((unit, n))
 
     by_item = {}
     for r in hourly:
@@ -196,6 +199,9 @@ def build(cfg):
         storage.write_json(os.path.join(items_dir, it["key"].replace(":", "_") + ".json"), series, compact=True)
         it["has_chart"] = True
 
+    # Keep the page light: the most traded items plus everything on a list.
+    listed = {d["key"] for d in deals[:100] + sells[:100] + flips[:100]}
+    shown = [it for i, it in enumerate(items) if i < MAX_SUMMARY_ITEMS or it["key"] in listed]
     summary = {
         "generated": storage.iso(now_ts),
         "last_snapshot": storage.iso(last_ts) if last_ts else None,
@@ -208,7 +214,7 @@ def build(cfg):
         "timezone": cfg.timezone,
         "ah_cut": cut,
         "auctions": state.get("last_auction_count"),
-        "items": items,
+        "items": shown,
         "deals": deals[:100],
         "sells": sells[:100],
         "flips": flips[:100],

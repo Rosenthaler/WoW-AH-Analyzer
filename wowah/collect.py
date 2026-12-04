@@ -128,9 +128,8 @@ def discover(api, cfg, state):
 # Snapshot -> per-item stats
 # --------------------------------------------------------------------------
 def item_key(item):
-    bonus = item.get("bonus_lists") or []
-    if bonus:
-        return f"{item['id']}:{'.'.join(str(b) for b in sorted(bonus))}"
+    # Keyed by item id only. Bonus lists split one item into thousands of
+    # variants (29k keys from ~300k auctions), which made history too big.
     return str(item["id"])
 
 
@@ -233,13 +232,14 @@ def update_names(api, data_dir, rows, now_ts):
     path = os.path.join(data_dir, "items.json")
     names = storage.read_json(path, {})
     # Most traded first, so the names that matter arrive first.
-    wanted = []
+    wanted, seen = [], set()
     for r in sorted(rows, key=lambda r: -(r["sold"] * 10 + r["qty"])):
         base = r["item"].split(":")[0]
         known = names.get(base)
         if known and (known.get("name") or now_ts - known.get("tried", 0) < 7 * 86400):
             continue
-        if base not in wanted:
+        if base not in seen:
+            seen.add(base)
             wanted.append(base)
     def lookup(base):
         entry = {"tried": now_ts}
