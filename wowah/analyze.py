@@ -14,7 +14,8 @@ from .config import Config
 MIN_HOURS = 12          # hourly points before an item gets recommendations
 MIN_SOLD_PER_DAY = 1.0  # liquidity floor for buy/sell lists
 TARGET_MARGIN = 0.15
-MIN_SALES_FOR_PRICE = 5    # wanted profit on top of the AH cut
+MIN_SALES_FOR_PRICE = 5
+MIN_VENDOR_ROI = 0.10    # wanted profit on top of the AH cut
 MAX_ITEM_FILES = 2000
 TOOLTIP_SHARDS = 64
 
@@ -170,10 +171,14 @@ def build(cfg):
             qty, cost = cheap_quantity(snapshot, it["key"], limit)
             # Vendors buy any amount; otherwise don't buy more than ~two days of sales.
             vendor_sale = vendor >= market * (1 - cut) or not liquid
+            if vendor_sale:
+                resale = vendor  # rarely sells on the AH: count only on the vendor
             take = qty if vendor_sale else min(qty, max(1, round(it["sold_per_day"] * 2))) if qty else 0
             avg_cost = cost / qty if qty else cur
             profit_unit = resale - avg_cost
-            if profit_unit > 0 and take:
+            # Skip vendor flips worth only a few copper.
+            min_roi = MIN_VENDOR_ROI if vendor_sale else 0
+            if profit_unit > 0 and take and avg_cost and profit_unit / avg_cost >= min_roi:
                 # The individual cheap auctions (whole lots, cheapest first) for the budget planner.
                 lots = sorted((unit, n) for unit, n in snapshot.get(it["key"], ())
                               if unit is not None and unit <= limit)[:40]
