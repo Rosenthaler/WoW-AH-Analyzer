@@ -301,6 +301,12 @@ def main():
     prev_raw = storage.read_json(prev_path, {})
     prev = {int(k): tuple(v) for k, v in prev_raw.get("auctions", {}).items()}
     gap = (now_ts - prev_raw.get("ts", 0)) / 3600 if prev_raw else 99
+    if prev and prev.keys() == flat.keys():
+        # Blizzard refreshes the data roughly once an hour; same auctions = same snapshot.
+        log("Auction data identical to the previous snapshot; nothing new to store.")
+        state.update(last_modified=last_modified)
+        storage.write_json(state_path, state)
+        return 0
     sold = estimate_sales(prev, flat, gap)
 
     rows = summarize(flat, sold, now_ts)
