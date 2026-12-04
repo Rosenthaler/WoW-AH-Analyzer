@@ -298,6 +298,59 @@ function barChart(el, labels, values, { fmt, tipFmt, baseline = 0, color = "var(
   });
 }
 
+
+// ---------- budget planner ----------
+function buildPlan(budget, maxShare, minRoi) {
+  const cut = SUMMARY.ah_cut ?? 0.05;
+  const lots = [];
+  for (const d of SUMMARY.deals) {
+    const it = ITEMS[d.key];
+    if (!it || !d.lots) continue;
+    const net = it.market * (1 - cut);
+    for (const [unit, n] of d.lots) {
+      const roi = (net - unit) / unit;
+      if (roi >= minRoi) lots.push({ key: d.key, unit, n, cost: unit * n, profit: (net - unit) * n, roi, cap: d.suggest_qty });
+    }
+  }
+  lots.sort((a, b) => b.roi - a.roi || a.unit - b.unit);
+  let left = budget;
+  const per = {};
+  for (const lot of lots) {
+    const p = per[lot.key] ||= { key: lot.key, qty: 0, auctions: 0, cost: 0, profit: 0, maxUnit: 0 };
+    if (lot.cost > left || p.cost + lot.cost > budget * maxShare || p.qty + lot.n > Math.max(lot.cap, 1)) continue;
+    p.qty += lot.n; p.auctions += 1; p.cost += lot.cost; p.profit += lot.profit; p.maxUnit = Math.max(p.maxUnit, lot.unit);
+    left -= lot.cost;
+  }
+  return Object.values(per).filter((p) => p.qty).sort((a, b) => b.profit - a.profit);
+}
+
+function renderPlan() {
+  const gold = parseFloat($("#plan-budget").value);
+  const budget = Math.round((gold || 0) * 10000);
+  const maxShare = parseFloat($("#plan-share").value), minRoi = parseFloat($("#plan-roi").value);
+  localStorage.setItem("plan", JSON.stringify({ gold: $("#plan-budget").value, share: $("#plan-share").value, roi: $("#plan-roi").value }));
+  const plan = budget ? buildPlan(budget, maxShare, minRoi) : [];
+  const spent = plan.reduce((a, p) => a + p.cost, 0), profit = plan.reduce((a, p) => a + p.profit, 0);
+  $("#plan-kpis").innerHTML = budget ? [
+    ["Køb for", money(spent), `${pct(spent / budget)} af beløbet`],
+    ["Forventet salg", money(spent + profit), "efter AH-gebyr"],
+    ["Forventet fortjeneste", `<span class="good">${money(profit)}</span>`, spent ? `${pct(profit / spent)} afkast` : ""],
+    ["Varer", num(plan.length), `${num(plan.reduce((a, p) => a + p.auctions, 0))} auktioner`],
+  ].map(([l, v, n]) => `<div class="kpi"><div class="label">${l}</div><div class="value">${v}</div><div class="note">${n}</div></div>`).join("") : "";
+  const empty = !budget ? "Skriv et beløb i guld ovenfor."
+    : SUMMARY.hours_of_data < 12 ? `Der er kun ${SUMMARY.hours_of_data} snapshots endnu. Anbefalinger kommer efter ca. 12.`
+    : !SUMMARY.deals.length ? "Ingen varer er billige nok lige nu. Kig igen om lidt."
+    : "Ingen køb passer til beløbet og afkastet. Prøv et større beløb eller et lavere afkast.";
+  table($("#t-plan"), [col.name,
+    { key: "q", label: "Køb", fmt: (r) => `${num(r.qty)} stk. <span class="muted">(${num(r.auctions)} auk.)</span>`, sort: (r) => r.qty },
+    { key: "mu", label: "Betal højst pr. stk.", fmt: (r) => money(r.maxUnit), sort: (r) => r.maxUnit },
+    { key: "c", label: "Pris i alt", fmt: (r) => money(r.cost), sort: (r) => r.cost },
+    { key: "s", label: "Sælg til pr. stk.", fmt: (r) => money(I(r).market), sort: (r) => I(r).market },
+    { key: "p", label: "Fortjeneste", cls: "good", fmt: (r) => money(r.profit), sort: (r) => r.profit },
+    { key: "r", label: "Afkast", fmt: (r) => `<span class="pill good">${pct(r.profit / r.cost)}</span>`, sort: (r) => r.profit / r.cost },
+    col.sold], plan, empty);
+}
+
 // ---------- item detail drawer ----------
 async function openItem(key) {
   const it = ITEMS[key];
@@ -389,6 +442,14 @@ async function boot() {
   $("#cls-filter").innerHTML += classes.map((c) => `<option>${esc(c)}</option>`).join("");
   renderKpis();
   renderTables();
+  try {
+    const saved = JSON.parse(localStorage.getItem("plan") || "{}");
+    if (saved.gold) $("#plan-budget").value = saved.gold;
+    if (saved.share) $("#plan-share").value = saved.share;
+    if (saved.roi) $("#plan-roi").value = saved.roi;
+  } catch (e) { /* ignore */ }
+  renderPlan();
+  ["#plan-budget", "#plan-share", "#plan-roi"].forEach((id) => $(id).addEventListener("input", renderPlan));
   $("#search").addEventListener("input", () => {
     renderTables();
     const active = document.querySelector(".tabs button.active").dataset.tab;

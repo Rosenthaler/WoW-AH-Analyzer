@@ -25,6 +25,7 @@
 
   <nav class="tabs" role="tablist">
     <button data-tab="deals" class="active">Køb nu <span class="badge" id="n-deals"></span></button>
+    <button data-tab="plan">Indkøbsplan</button>
     <button data-tab="sells">Sælg nu <span class="badge" id="n-sells"></span></button>
     <button data-tab="flips">Flip-varer <span class="badge" id="n-flips"></span></button>
     <button data-tab="all">Alle varer <span class="badge" id="n-all"></span></button>
@@ -34,6 +35,18 @@
   <section id="panel-deals" class="panel active">
     <p class="hint">Varer der lige nu ligger under <b>køb under</b>-prisen og sælger mindst én gang om dagen. Fortjenesten er efter 5 % AH-gebyr, når du sælger til normalprisen. Foreslået antal er højst cirka to dages salg.</p>
     <div class="card table-wrap"><table id="t-deals"></table></div>
+  </section>
+  <section id="panel-plan" class="panel">
+    <p class="hint">Skriv hvor meget guld du vil bruge, så finder den de bedste køb blandt de varer, der er billige lige nu. Den køber de mest rentable auktioner først og spreder pengene, så du ikke køber mere end ca. to dages salg af én vare. Fortjenesten er efter 5 % AH-gebyr, når du sælger til normalprisen.</p>
+    <div class="card plan-form">
+      <label>Rådighedsbeløb<span class="gold-input"><input id="plan-budget" type="number" min="0" step="1" inputmode="numeric" placeholder="fx 500"><span class="coin g"></span></span></label>
+      <label>Højst pr. vare
+        <select id="plan-share"><option value="0.2">20 % af beløbet</option><option value="0.3" selected>30 % af beløbet</option><option value="0.5">50 % af beløbet</option><option value="1">Ingen grænse</option></select></label>
+      <label>Mindste afkast
+        <select id="plan-roi"><option value="0.1">10 %</option><option value="0.15" selected>15 %</option><option value="0.25">25 %</option><option value="0.5">50 %</option></select></label>
+    </div>
+    <section class="kpis" id="plan-kpis"></section>
+    <div class="card table-wrap"><table id="t-plan"></table></div>
   </section>
   <section id="panel-sells" class="panel">
     <p class="hint">Den billigste auktion ligger over <b>sælg over</b>-prisen. Har du varen på lager, er det et godt tidspunkt at sætte den op.</p>

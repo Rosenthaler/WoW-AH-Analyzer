@@ -151,7 +151,11 @@ def build(cfg):
             avg_cost = cost / qty if qty else it["cur_min"]
             profit_unit = market * (1 - cut) - avg_cost
             if profit_unit > 0 and take:
+                # The individual cheap auctions (whole lots, cheapest first) for the budget planner.
+                lots = sorted((unit, n) for unit, n in snapshot.get(it["key"], ())
+                              if unit is not None and unit <= it["buy_below"])[:40]
                 deals.append({"key": it["key"], "qty_cheap": qty, "suggest_qty": take,
+                              "lots": [list(lot) for lot in lots],
                               "profit_unit": rint(profit_unit),
                               "profit_total": rint(profit_unit * take),
                               "roi": round(profit_unit / avg_cost, 2) if avg_cost else None})
@@ -225,7 +229,7 @@ def build(cfg):
         "ah_cut": cut,
         "auctions": state.get("last_auction_count"),
         "items": shown,
-        "deals": deals[:100],
+        "deals": deals[:300],
         "sells": sells[:100],
         "flips": flips[:100],
         "market_pattern": market_pattern,

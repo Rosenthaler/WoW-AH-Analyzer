@@ -50,7 +50,7 @@ h1 { margin: 0; font: 600 24px/1.2 Georgia, "Times New Roman", serif; letter-spa
 /* tabs */
 .tabs, .range { display: flex; gap: 6px; margin: 20px 0 10px; flex-wrap: wrap; }
 .tabs button, .range button { background: transparent; color: var(--text-secondary); border: 1px solid transparent;
-  padding: 8px 14px; border-radius: 999px; cursor: pointer; font: 500 14px/1 inherit; display: inline-flex; align-items: center; gap: 8px; }
+  padding: 8px 14px; border-radius: 999px; cursor: pointer; font-family: inherit; font-size: 14px; font-weight: 500; line-height: 1; display: inline-flex; align-items: center; gap: 8px; }
 .tabs button:hover, .range button:hover { color: var(--text-primary); background: var(--surface-1); }
 .tabs button.active, .range button.active { color: var(--bg); background: var(--accent); }
 .badge { font-size: 11px; padding: 2px 7px; border-radius: 999px; background: var(--surface-3); color: var(--text-primary); }
@@ -158,3 +158,18 @@ figcaption { font-size: 13px; margin-bottom: 6px; color: var(--text-primary); fo
 .wowtip .loading { color: #8a8f99; font-size: 12px; }
 footer { margin-top: 32px; font-size: 12px; }
 @media (max-width: 640px) { .grid2 { grid-template-columns: 1fr; } .wowtip { width: 280px; } }
+
+/* budget planner */
+.plan-form { display: flex; flex-wrap: wrap; gap: 18px 28px; padding: 16px 18px; align-items: flex-end; }
+.plan-form label { display: flex; flex-direction: column; gap: 6px; color: var(--text-secondary); font-size: 12px;
+  text-transform: uppercase; letter-spacing: .5px; }
+.gold-input { display: inline-flex; align-items: center; gap: 8px; background: var(--surface-2); border: 1px solid var(--border);
+  border-radius: 10px; padding: 0 12px; }
+.gold-input:focus-within { border-color: var(--accent); }
+.gold-input input { background: transparent; border: none; outline: none; color: var(--text-primary); font-family: inherit;
+  font-size: 20px; font-weight: 600; width: 140px; padding: 8px 0; font-variant-numeric: tabular-nums; -moz-appearance: textfield; }
+.gold-input input::-webkit-outer-spin-button, .gold-input input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.gold-input .coin::after { width: 13px; height: 13px; }
+.plan-form select { font-size: 14px; text-transform: none; letter-spacing: 0; padding: 9px 10px; }
+#panel-plan .kpis { margin-top: 14px; }
+tr.total td { font-weight: 600; border-top: 1px solid var(--border); cursor: default; }
