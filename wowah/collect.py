@@ -9,13 +9,15 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 
 from . import storage
 from .blizzard import ApiError, Blizzard, USER_AGENT
 from .config import Config
 
 TIME_LEFT_SOLD = {"VERY_LONG", "LONG"}  # disappearing before expiry => sold (or cancelled)
-MAX_NAME_LOOKUPS = 400
+MAX_NAME_LOOKUPS = 1500
+NAME_LOOKUP_SECONDS = 240
 
 
 def norm(text):
@@ -218,7 +220,7 @@ def summarize(flat, sold, ts):
 def fyi_item(item_id):
     url = f"https://auctionhouse.fyi/api/v1/items/{item_id}"
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-    with urllib.request.urlopen(req, timeout=20) as resp:
+    with urllib.request.urlopen(req, timeout=10) as resp:
         data = json.load(resp)
     item = data.get("item") or {}
     return item.get("n"), item.get("q"), item.get("ic")
@@ -239,22 +241,31 @@ def update_names(api, data_dir, rows, now_ts):
             continue
         if base not in wanted:
             wanted.append(base)
-    for base in wanted[:MAX_NAME_LOOKUPS]:
+    def lookup(base):
         entry = {"tried": now_ts}
         try:
             info = api.item(base)
             entry.update(name=info.get("name"),
                          quality=QUALITY.get((info.get("quality") or {}).get("type")),
                          vendor=info.get("sell_price"))
-        except (ApiError, urllib.error.URLError, TimeoutError, ValueError):
+        except Exception:  # noqa: BLE001 - a missing name must never stop the run
             pass
         if not entry.get("name"):
             try:
                 name, quality, icon = fyi_item(base)
                 entry.update(name=name, quality=quality, icon=icon)
-            except (urllib.error.URLError, TimeoutError, ValueError):
+            except Exception:  # noqa: BLE001
                 pass
-        names[base] = entry
+        return base, entry
+
+    deadline = time.time() + NAME_LOOKUP_SECONDS
+    batch = wanted[:MAX_NAME_LOOKUPS]
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        for i in range(0, len(batch), 40):
+            if time.time() > deadline:
+                break
+            for base, entry in pool.map(lookup, batch[i:i + 40]):
+                names[base] = entry
     storage.write_json(path, names)
     log(f"Item names: {sum(1 for v in names.values() if v.get('name'))} known, "
         f"looked up {min(len(wanted), MAX_NAME_LOOKUPS)} this run")
