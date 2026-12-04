@@ -1,0 +1,22 @@
+name: Probe item API (debug)
+
+on:
+  workflow_dispatch:
+    inputs:
+      ids:
+        description: "Item ids, space separated"
+        default: "2589 10060 14047"
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    env:
+      BLIZZARD_CLIENT_ID: ${{ secrets.BLIZZARD_CLIENT_ID }}
+      BLIZZARD_CLIENT_SECRET: ${{ secrets.BLIZZARD_CLIENT_SECRET }}
+      REGION: ${{ vars.REGION || 'eu' }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: python -m wowah.probe ${{ inputs.ids }}
