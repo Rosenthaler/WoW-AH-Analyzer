@@ -2,9 +2,10 @@
 
 Lookup order per item:
   1. Blizzard static-forever namespace (Forever's own data)
-  2. Blizzard static-classic1x namespace (Classic Era; Forever is missing
-     many items there, but they share ids and texts)
-  3. auctionhouse.fyi (name only)
+  2. Wowhead's Forever database (Blizzard's Forever data misses ~40 % of
+     items; Classic Era has them but with different stats)
+  3. Blizzard static-classic1x namespace (Classic Era)
+  4. auctionhouse.fyi (name only)
 """
 import json
 import os
@@ -13,14 +14,15 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
 from . import storage
+from . import wowhead
 from .blizzard import ApiError, USER_AGENT
 
-VERSION = 2              # bump to refetch every cached item
+VERSION = 3              # bump to refetch every cached item
 MAX_LOOKUPS = 4000
 LOOKUP_SECONDS = 300
 WORKERS = 12
 QUALITY = {"POOR": 0, "COMMON": 1, "UNCOMMON": 2, "RARE": 3, "EPIC": 4, "LEGENDARY": 5, "ARTIFACT": 6, "HEIRLOOM": 7}
-NAMESPACES = ["static-forever", "static-classic1x"]
+FOREVER, CLASSIC = "static-forever", "static-classic1x"
 
 
 def _color(display):
@@ -77,8 +79,8 @@ def tooltip_lines(p):
     return lines
 
 
-def _fetch_blizzard(api, item_id):
-    for ns in NAMESPACES:
+def _fetch_blizzard(api, item_id, namespaces=(FOREVER,)):
+    for ns in namespaces:
         try:
             data, _ = api.get(f"/data/wow/item/{item_id}", ns)
         except ApiError as err:
@@ -122,17 +124,26 @@ def _fetch_fyi(item_id):
     return entry
 
 
-def lookup(api, item_id, now_ts):
-    entry = None
+def _try(fn, *args):
     try:
-        entry = _fetch_blizzard(api, item_id)
-    except Exception:  # noqa: BLE001 - a missing name must never stop the run
-        entry = None
+        return fn(*args)
+    except Exception:  # noqa: BLE001 - a missing item must never stop the run
+        return None
+
+
+def lookup(api, item_id, now_ts):
+    entry = _try(_fetch_blizzard, api, item_id, (FOREVER,))
     if not entry or not entry.get("name"):
-        try:
-            entry = _fetch_fyi(item_id) or entry
-        except Exception:  # noqa: BLE001
-            pass
+        wh = _try(wowhead.fetch, item_id)
+        if wh:
+            # Classic Era data only fills in the category; stats come from Wowhead.
+            classic = _try(_fetch_blizzard, api, item_id, (CLASSIC,)) or {}
+            entry = {**{k: classic.get(k) for k in ("class", "subclass", "stack", "ilvl") if classic.get(k) is not None}, **wh}
+            entry.setdefault("icon", classic.get("icon"))
+    if not entry or not entry.get("name"):
+        entry = _try(_fetch_blizzard, api, item_id, (CLASSIC,)) or entry
+    if not entry or not entry.get("name"):
+        entry = _try(_fetch_fyi, item_id) or entry
     entry = entry or {}
     entry.update(tried=now_ts, v=VERSION)
     return entry
@@ -143,6 +154,8 @@ def needs_lookup(entry, now_ts):
         return True
     if entry.get("name") and entry.get("v") == VERSION:
         return False
+    if entry.get("name") and entry.get("v") == 2 and entry.get("src") == FOREVER:
+        return False  # Blizzard's own Forever data didn't change between versions
     if not entry.get("name") and entry.get("v") == VERSION:
         return now_ts - entry.get("tried", 0) > 7 * 86400  # retry unknown items weekly
     return True  # old cache format
@@ -177,3 +190,7 @@ def update(api, data_dir, rows, now_ts, log=print):
     log(f"Items: {sum(1 for v in cache.values() if v.get('name'))} named, "
         f"{sum(1 for v in cache.values() if v.get('tt') is not None)} with tooltip, "
         f"looked up {done} of {len(wanted)} waiting")
+    sources = {}
+    for v in cache.values():
+        sources[v.get("src")] = sources.get(v.get("src"), 0) + 1
+    log(f"Item sources: {sources}")

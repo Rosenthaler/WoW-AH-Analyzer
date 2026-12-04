@@ -33,5 +33,17 @@ class Tooltip(unittest.TestCase):
         self.assertFalse(items.needs_lookup({"v": items.VERSION, "tried": 50}, 100))   # unknown, retry later
 
 
+class Wowhead(unittest.TestCase):
+    def test_parse_873(self):
+        from wowah import wowhead
+        html = open(os.path.join(os.path.dirname(__file__), "wowhead_873.html")).read()
+        lines, vendor = wowhead.parse_tooltip(html)
+        self.assertEqual(vendor, 21770)
+        self.assertEqual(lines[2], ["Two-Hand", "Staff", "plain", None])
+        self.assertIn(["+20 Intellect", "", "plain", None], lines)
+        self.assertEqual(lines[-1][2], "equip")
+        self.assertFalse(any("Staff of Jordan" in l[0] for l in lines))
+
+
 if __name__ == "__main__":
     unittest.main()

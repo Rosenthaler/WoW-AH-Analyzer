@@ -298,7 +298,7 @@ async function openItem(key) {
   const t = TIPS[it.id] || {};
   $("#d-title").innerHTML = `${iconHtml(it, true)}<div><h2 class="q${it.quality ?? 1}" data-tip="${esc(key)}">${esc(it.name)}</h2>
     <div class="meta">${esc([it.cls, t.subclass, t.req ? `kræver level ${t.req}` : null].filter(Boolean).join(" · "))}
-    · <a href="https://www.wowhead.com/classic/item=${it.id}" target="_blank" rel="noopener">Wowhead</a></div></div>`;
+    · <a href="https://www.wowhead.com/forever/item=${it.id}" target="_blank" rel="noopener">Wowhead</a></div></div>`;
   const tiles = [
     ["Billigste nu", money(it.cur_min)], ["Normalpris", money(it.market)],
     ["Køb under", money(it.buy_below)], ["Sælg over", money(it.sell_above)],
