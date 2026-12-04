@@ -1,0 +1,54 @@
+import os
+import sys
+import unittest
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+from wowah import collect  # noqa: E402
+
+
+class PickHouse(unittest.TestCase):
+    houses = [
+        {"id": 110, "name": "Normal Alliance"}, {"id": 111, "name": "Normal Horde"}, {"id": 112, "name": "Normal Neutral"},
+        {"id": 113, "name": "PvP Alliance"}, {"id": 114, "name": "PvP Horde"}, {"id": 115, "name": "PvP Neutral"},
+        {"id": 116, "name": "RP-PvP Alliance"}, {"id": 117, "name": "RP-PvP Horde"},
+        {"id": 119, "name": "RP Alliance"},
+    ]
+
+    def test_pvp_alliance_not_rppvp(self):
+        self.assertEqual(collect.pick_house(self.houses, "PvP", "alliance"), 113)
+
+    def test_rp(self):
+        self.assertEqual(collect.pick_house(self.houses, "RP", "alliance"), 119)
+
+    def test_single_faction_house(self):
+        self.assertEqual(collect.pick_house([{"id": 5, "name": "Alliance"}, {"id": 6, "name": "Horde"}], "PvP", "alliance"), 5)
+
+    def test_unnamed(self):
+        self.assertIsNone(collect.pick_house([{"id": 5, "name": None}], "PvP", "alliance"))
+
+
+class Sales(unittest.TestCase):
+    def test_estimate(self):
+        prev = {1: ("a", 100, 5, "LONG"), 2: ("a", 120, 1, "SHORT"), 3: ("b", 50, 10, "VERY_LONG")}
+        curr = {3: ("b", 50, 4, "VERY_LONG")}
+        sold = collect.estimate_sales(prev, curr, 1)
+        self.assertEqual(sold["a"], [5, 500])   # SHORT one probably expired
+        self.assertEqual(sold["b"], [6, 300])   # partial commodity sale
+
+    def test_gap_too_long(self):
+        self.assertEqual(collect.estimate_sales({1: ("a", 1, 1, "LONG")}, {}, 5), {})
+
+
+class Flatten(unittest.TestCase):
+    def test_units(self):
+        flat = collect.flatten(
+            {"auctions": [{"id": 1, "item": {"id": 7}, "buyout": 1000, "quantity": 4, "time_left": "LONG"},
+                          {"id": 2, "item": {"id": 7}, "bid": 5, "quantity": 1, "time_left": "LONG"}]},
+            {"auctions": [{"id": 3, "item": {"id": 8}, "unit_price": 33, "quantity": 2, "time_left": "SHORT"}]})
+        self.assertEqual(flat[1], ("7", 250, 4, "LONG"))
+        self.assertIsNone(flat[2][1])
+        self.assertEqual(flat[3], ("8", 33, 2, "SHORT"))
+
+
+if __name__ == "__main__":
+    unittest.main()

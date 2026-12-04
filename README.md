@@ -1,0 +1,75 @@
+# WoW Forever AH-analyse
+
+Henter auktionshusdata fra Blizzards WoW: Forever API hver time, gemmer prishistorik og
+viser køb/salg-anbefalinger på et dashboard (GitHub Pages).
+
+Standard er **EU · PvP · Alliance**.
+
+## Sådan virker det
+
+1. `.github/workflows/collect.yml` kører hver time (kl. xx:07).
+2. `wowah/collect.py` henter ét snapshot af dit auktionshus og gemmer for hver vare:
+   billigste pris, markedspris (10 % billigste), median, antal udbudt og et estimat af hvor meget der er solgt
+   (auktioner der forsvinder før deres tid er gået ud).
+3. Historikken ligger på branchen `data` som komprimerede CSV-filer. Branchen har altid kun ét commit,
+   så repoet ikke vokser hver time. Timedata gemmes i 30 dage, dagsdata for altid.
+4. `wowah/analyze.py` beregner normalpris, udsving, salg pr. dag, pris pr. ugedag/time og
+   **køb under** / **sælg over**-priser og skriver dashboardets data.
+5. Dashboardet (`site/`) bliver lagt på GitHub Pages.
+
+### Hvordan anbefalingerne regnes ud
+
+- **Normalpris**: medianen af markedsprisen (10 % billigste) de sidste 14 dage.
+- **Køb under**: den laveste af (a) de 25 % billigste timer og (b) en pris hvor du tjener mindst 15 %
+  efter 5 % AH-gebyr, når du sælger til normalprisen.
+- **Sælg over**: den højeste af normalprisen og de 25 % dyreste timer.
+- Kun varer der sælger mindst 1 gang om dagen kommer på listerne. Anbefalingerne starter efter ca. 12 timer
+  og bliver gode efter 1 til 2 uger, når ugedagsmønstrene har data.
+
+## Opsætning (én gang)
+
+### 1. Tilføj dine Blizzard-nøgler som secrets
+Indsæt dem aldrig i koden eller i en chat.
+
+1. Gå til repoet på GitHub → **Settings** → **Secrets and variables** → **Actions**.
+2. Under fanen **Secrets** klik **New repository secret**.
+3. Name: `BLIZZARD_CLIENT_ID`, Secret: dit Client ID → **Add secret**.
+4. Gentag med Name: `BLIZZARD_CLIENT_SECRET` og din Client Secret.
+
+### 2. Slå GitHub Pages til
+**Settings** → **Pages** → under *Build and deployment* vælg **Source: GitHub Actions**.
+
+GitHub Pages på et **privat** repo kræver et betalt GitHub-abonnement (Pro). Du kan i stedet gøre repoet
+offentligt (**Settings** → **General** → *Danger Zone* → **Change visibility**). Dine nøgler er stadig hemmelige,
+fordi de ligger i secrets. Det eneste der bliver offentligt er koden og AH-priserne, som alle i spillet kan se.
+
+### 3. Start første kørsel
+**Actions** → **Collect AH data** → **Run workflow**. Derefter kører den selv hver time.
+Dashboardets adresse står i Settings → Pages (typisk `https://<brugernavn>.github.io/WoW-AH-Analyzer/`).
+
+### Indstillinger (valgfrit)
+Under **Settings → Secrets and variables → Actions → Variables** kan du sætte:
+
+| Variabel | Standard | Betydning |
+|---|---|---|
+| `REGION` | `eu` | `eu`, `us`, `kr` eller `tw` |
+| `RULESET` | `pvp` | Rulesettets navn (fx `normal`, `pvp`, `rp`) eller id |
+| `FACTION` | `alliance` | `alliance`, `horde` eller `neutral` (goblin-AH) |
+| `HOUSE_ID` | – | Brug et bestemt auktionshus-id, hvis det automatiske valg rammer forkert |
+
+Første kørsel skriver alle rulesets og auktionshuse i loggen, så du kan se hvilket den valgte.
+
+## Køre lokalt
+
+```bash
+python3 -m unittest discover -s tests       # tests
+python3 tests/simulate.py /tmp/sim           # fyld med simulerede testdata og byg dashboardet
+cd /tmp/sim/site && python3 -m http.server   # åbn http://localhost:8000
+```
+
+Kræver kun Python 3.11+ (ingen pakker).
+
+## Bemærk
+- Forever-API'et er ikke officielt dokumenteret og kan ændre sig. Collectoren prøver flere kendte stier.
+- Salgstal er estimater: en annulleret auktion ligner et salg.
+- Varenavne hentes fra Blizzard, og fra auctionhouse.fyi når Blizzard ikke kender varen.

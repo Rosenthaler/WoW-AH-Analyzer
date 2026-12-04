@@ -1,0 +1,82 @@
+name: Collect AH data
+
+on:
+  schedule:
+    - cron: "7 * * * *"   # every hour at :07 (GitHub may start it a few minutes late)
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: collect
+  cancel-in-progress: false
+
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      BLIZZARD_CLIENT_ID: ${{ secrets.BLIZZARD_CLIENT_ID }}
+      BLIZZARD_CLIENT_SECRET: ${{ secrets.BLIZZARD_CLIENT_SECRET }}
+      REGION: ${{ vars.REGION || 'eu' }}
+      RULESET: ${{ vars.RULESET || 'pvp' }}
+      FACTION: ${{ vars.FACTION || 'alliance' }}
+      HOUSE_ID: ${{ vars.HOUSE_ID }}
+      DATA_DIR: data
+      SITE_DIR: _site
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Fetch stored history (data branch)
+        run: |
+          if git ls-remote --exit-code --heads origin data >/dev/null; then
+            git fetch --depth 1 origin data
+            mkdir -p data
+            git --work-tree=data checkout FETCH_HEAD -- .
+            git reset -q
+          else
+            echo "No data branch yet; starting fresh."
+            mkdir -p data
+          fi
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Collect snapshot
+        run: python -m wowah.collect
+
+      - name: Build dashboard
+        run: |
+          rm -rf _site && cp -r site _site
+          python -m wowah.analyze
+
+      - name: Save history to data branch
+        # The data branch holds only the latest state (one commit, force-pushed),
+        # so the repository does not grow by a full copy every hour.
+        run: |
+          cd data
+          rm -rf .git
+          git init -q -b data
+          git config user.name "ah-collector"
+          git config user.email "ah-collector@users.noreply.github.com"
+          git add -A
+          git commit -q -m "AH data $(date -u +%Y-%m-%dT%H:%MZ)"
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" data:data
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+
+  deploy:
+    needs: collect
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
