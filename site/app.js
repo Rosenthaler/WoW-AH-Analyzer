@@ -6,7 +6,14 @@ const WEEKDAYS = ["Man", "Tir", "Ons", "Tor", "Fre", "Lør", "Søn"];
 const HOURS = [...Array(24).keys()].map((h) => String(h).padStart(2, "0"));
 let SUMMARY = null;
 let ITEMS = {};
-let TIPS = {};
+const TIP_SHARDS = 64;
+const TIPS = {};      // item id -> tooltip data, filled shard by shard
+const SHARDS = {};    // shard -> promise
+function loadTip(id) {
+  const n = id % TIP_SHARDS;
+  if (!SHARDS[n]) SHARDS[n] = fetch(`data/tt/${n}.json`).then((r) => r.json()).then((d) => Object.assign(TIPS, d)).catch(() => null);
+  return SHARDS[n];
+}
 const SERIES = {};   // key -> promise of item history
 let current = null;  // {it, series, range}
 
@@ -36,7 +43,7 @@ function ago(iso) {
 }
 function iconHtml(it, big = false) {
   const q = `q${it.quality ?? 1}`;
-  return it.icon ? `<img class="icon ${big ? "big" : ""} ${q}" src="${esc(it.icon)}" alt="" loading="lazy" onerror="this.removeAttribute('src')">`
+  return it.icon ? `<img class="icon ${big ? "big" : ""} ${q}" src="${esc(it.icon)}" alt="" loading="lazy" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:this.className}))">`
     : `<span class="icon ${big ? "big" : ""} ${q}"></span>`;
 }
 const nameCell = (it) => `<span class="item" data-tip="${esc(it.key)}">${iconHtml(it)}<span class="iname q${it.quality ?? 1}">${esc(it.name)}</span></span>`;
@@ -52,7 +59,8 @@ function table(el, columns, rows, empty, defaultSort = null) {
     }) : rows;
     el.innerHTML = `<thead><tr>${columns.map((x) => `<th data-k="${x.key}">${x.label}${sortKey === x.key ? (dir < 0 ? " ▾" : " ▴") : ""}</th>`).join("")}</tr></thead>
       <tbody>${data.length ? data.slice(0, 400).map((r) => `<tr data-key="${esc(r.key)}">${columns.map((x) => `<td class="${x.cls || ""}">${x.fmt(r)}</td>`).join("")}</tr>`).join("")
-      : `<tr><td class="empty" colspan="${columns.length}">${empty}</td></tr>`}</tbody>`;
+      : `<tr><td class="empty" colspan="${columns.length}">${empty}</td></tr>`}${data.length > 400
+        ? `<tr><td class="empty" colspan="${columns.length}">Viser 400 af ${num(data.length)} varer. Brug søgefeltet for at finde resten.</td></tr>` : ""}</tbody>`;
     el.querySelectorAll("th").forEach((th) => th.onclick = () => {
       const k = th.dataset.k; dir = sortKey === k ? -dir : -1; sortKey = k; render();
     });
@@ -155,7 +163,9 @@ function showItemTip(key, evt) {
   if (!it) return;
   tipKey = key;
   itip.innerHTML = itemTipHtml(it, undefined); itip.hidden = false; place(itip, evt);
-  loadSeries(key).then((s) => { if (tipKey === key) { itip.innerHTML = itemTipHtml(it, s); } });
+  let series;
+  loadTip(it.id).then(() => { if (tipKey === key) itip.innerHTML = itemTipHtml(it, series); });
+  loadSeries(key).then((s) => { series = s; if (tipKey === key) itip.innerHTML = itemTipHtml(it, s); });
 }
 document.addEventListener("mouseover", (e) => {
   const el = e.target.closest?.("[data-tip]");
@@ -295,6 +305,7 @@ async function openItem(key) {
   itip.hidden = true;
   $("#detail").hidden = false; $("#detail-backdrop").hidden = false;
   document.body.style.overflow = "hidden";
+  await loadTip(it.id);
   const t = TIPS[it.id] || {};
   $("#d-title").innerHTML = `${iconHtml(it, true)}<div><h2 class="q${it.quality ?? 1}" data-tip="${esc(key)}">${esc(it.name)}</h2>
     <div class="meta">${esc([it.cls, t.subclass, t.req ? `kræver level ${t.req}` : null].filter(Boolean).join(" · "))}
@@ -337,8 +348,9 @@ function drawDetail() {
   ], { xFmt, yFmt: shortMoney, tipFmt: (v) => money(v, false) });
   lineChart($("#c-qty"), [{ name: "Antal udbudt", color: "var(--series-1)", pts: rows.map((r) => [xOf(r), r[4]]) }], [],
     { xFmt, yFmt: (v) => num(v), tipFmt: (v) => num(v), yZero: true });
-  barChart($("#c-item-wd"), WEEKDAYS, it.weekday, { fmt: relFmt, tipFmt: relFmt, baseline: 1, highlight: colorize(it.weekday) });
-  barChart($("#c-item-h"), HOURS, it.hour, { fmt: relFmt, tipFmt: relFmt, baseline: 1, highlight: colorize(it.hour) });
+  const wd = series?.weekday || Array(7).fill(null), hr = series?.hour || Array(24).fill(null);
+  barChart($("#c-item-wd"), WEEKDAYS, wd, { fmt: relFmt, tipFmt: relFmt, baseline: 1, highlight: colorize(wd) });
+  barChart($("#c-item-h"), HOURS, hr, { fmt: relFmt, tipFmt: relFmt, baseline: 1, highlight: colorize(hr) });
 }
 
 function drawPatterns() {
@@ -370,7 +382,6 @@ async function boot() {
     $("#meta").textContent = "Ingen data endnu. Første kørsel af collectoren er ikke færdig.";
     return;
   }
-  try { TIPS = await (await fetch("data/tooltips.json", { cache: "no-store" })).json(); } catch (e) { TIPS = {}; }
   ITEMS = Object.fromEntries(SUMMARY.items.map((it) => [it.key, it]));
   const house = SUMMARY.ruleset ? `${SUMMARY.ruleset} · ${SUMMARY.faction[0].toUpperCase()}${SUMMARY.faction.slice(1)}` : SUMMARY.faction;
   $("#meta").textContent = `WoW Forever · ${SUMMARY.region.toUpperCase()} · ${house}`;
@@ -378,7 +389,14 @@ async function boot() {
   $("#cls-filter").innerHTML += classes.map((c) => `<option>${esc(c)}</option>`).join("");
   renderKpis();
   renderTables();
-  $("#search").addEventListener("input", renderTables);
+  $("#search").addEventListener("input", () => {
+    renderTables();
+    const active = document.querySelector(".tabs button.active").dataset.tab;
+    const count = { deals: "#n-deals", sells: "#n-sells", flips: "#n-flips" }[active];
+    if ($("#search").value.trim() && (active === "patterns" || (count && !$(count).textContent))) {
+      document.querySelector('.tabs button[data-tab="all"]').click();
+    }
+  });
   $("#cls-filter").addEventListener("change", renderTables);
   document.querySelectorAll(".tabs button").forEach((b) => b.onclick = () => {
     document.querySelectorAll(".tabs button").forEach((x) => x.classList.toggle("active", x === b));

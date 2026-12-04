@@ -15,7 +15,7 @@ MIN_HOURS = 12          # hourly points before an item gets recommendations
 MIN_SOLD_PER_DAY = 1.0  # liquidity floor for buy/sell lists
 TARGET_MARGIN = 0.15    # wanted profit on top of the AH cut
 MAX_ITEM_FILES = 2000
-MAX_SUMMARY_ITEMS = 3000
+TOOLTIP_SHARDS = 64
 
 
 def quantile(values, q):
@@ -200,13 +200,18 @@ def build(cfg):
             "hourly": [[r["ts"], r["min"], r["p10"], r["median"], r["qty"], r["sold"]] for r in rows],
             "daily": [[r["date"], r["min"], r["p10"], r["median"], r["qty"], r["sold"]]
                       for r in daily_by_item.get(it["key"], [])],
+            "weekday": it["weekday"],
+            "hour": it["hour"],
         }
         storage.write_json(os.path.join(items_dir, it["key"].replace(":", "_") + ".json"), series, compact=True)
         it["has_chart"] = True
 
-    # Keep the page light: the most traded items plus everything on a list.
-    listed = {d["key"] for d in deals[:100] + sells[:100] + flips[:100]}
-    shown = [it for i, it in enumerate(items) if i < MAX_SUMMARY_ITEMS or it["key"] in listed]
+    # Every item goes in the summary so search finds all of them; the
+    # weekday/hour profiles live in the per-item files to keep it small.
+    shown = items
+    for it in items:
+        it.pop("weekday", None)
+        it.pop("hour", None)
     summary = {
         "generated": storage.iso(now_ts),
         "last_snapshot": storage.iso(last_ts) if last_ts else None,
@@ -226,11 +231,16 @@ def build(cfg):
         "market_pattern": market_pattern,
     }
     storage.write_json(os.path.join(out_dir, "summary.json"), summary, compact=True)
-    tooltips = {}
+    # Tooltips are split into shards (by item id) that the page loads on hover.
+    shards = [{} for _ in range(TOOLTIP_SHARDS)]
     for it in shown:
         meta = names.get(str(it["id"]), {})
-        tooltips[str(it["id"])] = {k: meta.get(k) for k in ("tt", "subclass", "ilvl", "req", "stack") if meta.get(k) is not None}
-    storage.write_json(os.path.join(out_dir, "tooltips.json"), tooltips, compact=True)
+        shards[it["id"] % TOOLTIP_SHARDS][str(it["id"])] = {
+            k: meta.get(k) for k in ("tt", "subclass", "ilvl", "req", "stack") if meta.get(k) is not None}
+    tt_dir = os.path.join(out_dir, "tt")
+    shutil.rmtree(tt_dir, ignore_errors=True)
+    for i, shard in enumerate(shards):
+        storage.write_json(os.path.join(tt_dir, f"{i}.json"), shard, compact=True)
     print(f"Analyzed {len(items)} items from {len(stamps)} snapshots: "
           f"{len(deals)} deals, {len(sells)} sell signals, {len(flips)} flip candidates.")
 
