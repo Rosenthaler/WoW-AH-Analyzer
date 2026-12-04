@@ -55,6 +55,8 @@ jobs:
       - name: Build dashboard
         run: |
           rm -rf _site && cp -r site _site
+          # Cache-bust so browsers pick up new code right after a deploy.
+          sed -i "s/app\.js\"/app.js?v=${GITHUB_SHA::8}\"/; s/style\.css\"/style.css?v=${GITHUB_SHA::8}\"/" _site/index.html
           python -m wowah.analyze
 
       - name: Save history to data branch
