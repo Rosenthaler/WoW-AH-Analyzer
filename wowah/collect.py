@@ -73,6 +73,46 @@ def pick_house(houses, ruleset_name, faction):
     return None
 
 
+def _ruleset_of(house_json):
+    href = (house_json.get("ruleset") or {}).get("href") or ""
+    m = re.search(r"/ruleset/(\d+)", href)
+    return int(m.group(1)) if m else None
+
+
+def probe_houses(api, houses, ruleset_id, faction):
+    """House names don't say which ruleset they belong to (e.g. five houses all
+    called "Alliance Auction House"). Each house response links to its ruleset,
+    so fetch the faction's houses through a *different* ruleset path and see
+    which one links back to the ruleset we want. Using another path proves the
+    link is real and not just an echo of the URL."""
+    faction_n = norm(faction)
+    candidates = [h["id"] for h in houses if faction_n in norm(h.get("name"))]
+    if not candidates:
+        return None
+    others = [r for r in api.rulesets() if r != ruleset_id]
+    via = others[0] if others else ruleset_id
+    matches = []
+    echo = True
+    for hid in candidates:
+        try:
+            data, _ = api.auctions(via, hid)
+        except ApiError as err:
+            log(f"  house {hid}: {err}")
+            continue
+        linked = _ruleset_of(data)
+        count = len(data.get("auctions") or [])
+        log(f"  house {hid} (fetched via ruleset {via}): links to ruleset {linked}, {count} auctions")
+        if linked != via:
+            echo = False
+        if linked == ruleset_id:
+            matches.append(hid)
+        del data
+    if echo and via != ruleset_id:
+        log("  Every house links to the ruleset in the URL, so the link can't be used to tell them apart.")
+        return None
+    return matches[0] if len(matches) == 1 else None
+
+
 def discover(api, cfg, state):
     key = f"{cfg.region}/{cfg.ruleset}/{cfg.faction}/{cfg.house_id}"
     if state.get("house_key") == key:
@@ -84,6 +124,8 @@ def discover(api, cfg, state):
         house_id = int(cfg.house_id)
     else:
         house_id = pick_house(houses, ruleset_name, cfg.faction)
+        if house_id is None:
+            house_id = probe_houses(api, houses, ruleset_id, cfg.faction)
         if house_id is None:
             raise SystemExit(
                 "Could not tell which auction house is "
