@@ -27,6 +27,15 @@ class PickHouse(unittest.TestCase):
         self.assertIsNone(collect.pick_house([{"id": 5, "name": None}], "PvP", "alliance"))
 
 
+class KnownHouse(unittest.TestCase):
+    houses = [{"id": i, "name": "Alliance Auction House"} for i in (110, 111, 112, 119, 123)]
+
+    def test_pvp_alliance(self):
+        self.assertEqual(collect.known_house(self.houses, 1, "alliance"), 110)
+        self.assertEqual(collect.known_house(self.houses, 15, "alliance"), 123)
+        self.assertIsNone(collect.known_house(self.houses, 1, "horde"))  # 113 not listed here
+
+
 class Sales(unittest.TestCase):
     def test_estimate(self):
         prev = {1: ("a", 100, 5, "LONG"), 2: ("a", 120, 1, "SHORT"), 3: ("b", 50, 10, "VERY_LONG")}
