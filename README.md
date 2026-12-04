@@ -7,7 +7,7 @@ Standard er **EU · PvP · Alliance**.
 
 ## Sådan virker det
 
-1. `.github/workflows/collect.yml` kører hver time (kl. xx:07).
+1. `.github/workflows/collect.yml` kører to gange i timen (kl. xx:17 og xx:47), så en forsinket eller droppet kørsel fra GitHub ikke giver huller.
 2. `wowah/collect.py` henter ét snapshot af dit auktionshus og gemmer for hver vare:
    billigste pris, markedspris (10 % billigste), median, antal udbudt og et estimat af hvor meget der er solgt
    (auktioner der forsvinder før deres tid er gået ud).
