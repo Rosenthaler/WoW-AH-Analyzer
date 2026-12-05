@@ -1,16 +1,47 @@
-"""Debug helper: print what the item endpoints return. Run via the Probe workflow."""
+"""Debug helper: print what the item endpoints return. Run via the Probe workflow.
+
+Ids prefixed "wh" print Wowhead's item XML (created-by recipes) and the
+tooltip of each recipe spell instead.
+"""
 import json
+import re
 import sys
+import urllib.request
 
 from .blizzard import ApiError, Blizzard
 from .config import Config
+from .wowhead import USER_AGENT
+
+
+def _get(url):
+    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    with urllib.request.urlopen(req, timeout=15) as resp:
+        return resp.read().decode("utf-8", "replace")
+
+
+def wowhead(item_id):
+    text = _get(f"https://www.wowhead.com/forever/item={item_id}&xml")
+    m = re.search(r"<createdBy>.*?</createdBy>", text, re.S)
+    print(f"== wowhead xml {item_id}: {m.group(0)[:3000] if m else 'no createdBy'}")
+    for tag in ("json", "jsonEquip"):
+        b = re.search(rf"<{tag}><!\[CDATA\[(.*?)\]\]>", text, re.S)
+        print(f"   {tag}: {b.group(1)[:600] if b else None}")
+    for spell in re.findall(r'<spell id="(\d+)"', text)[:3]:
+        print(f"== spell {spell}: {_get(f'https://nether.wowhead.com/tooltip/spell/{spell}?dataEnv=16&locale=0')[:1500]}")
 
 
 def main():
+    ids = sys.argv[1:] or ["2589", "10060"]
+    if all(i.startswith("wh") for i in ids):
+        for i in ids:
+            wowhead(i[2:])
+        return
     cfg = Config()
     api = Blizzard(cfg.client_id, cfg.client_secret, cfg.region)
-    ids = sys.argv[1:] or ["2589", "10060"]
     for item_id in ids:
+        if item_id.startswith("wh"):
+            wowhead(item_id[2:])
+            continue
         for ns in ["static-forever", "static-classic1x", "static-classic", "static"]:
             try:
                 data, _ = api.get(f"/data/wow/item/{item_id}", ns)
