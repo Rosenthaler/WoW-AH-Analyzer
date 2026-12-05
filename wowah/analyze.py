@@ -8,7 +8,7 @@ import sys
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
-from . import storage
+from . import addon_export, storage
 from .config import Config
 from .wowhead import PROFESSIONS
 
@@ -301,7 +301,7 @@ def build(cfg):
                 # The individual cheap auctions (whole lots, cheapest first) for the budget planner.
                 lots = sorted((unit, n) for unit, n in snapshot.get(it["key"], ())
                               if unit is not None and unit <= limit)[:40]
-                deals.append({"key": it["key"], "qty_cheap": qty, "suggest_qty": take,
+                deals.append({"key": it["key"], "qty_cheap": qty, "suggest_qty": take, "limit": rint(limit),
                               "lots": [list(lot) for lot in lots],
                               "sell_net": resale,
                               "sell_to": "vendor" if vendor_sale else "ah",
@@ -406,6 +406,9 @@ def build(cfg):
     shutil.rmtree(tt_dir, ignore_errors=True)
     for i, shard in enumerate(shards):
         storage.write_json(os.path.join(tt_dir, f"{i}.json"), shard, compact=True)
+    n = addon_export.write(os.path.join(out_dir, "WoWAHData.lua"), shown, deals, sells, cut, last_ts, now_ts,
+                           state.get("house_name") or state.get("house_id"))
+    print(f"Wrote {n} items to the addon data file.")
     print(f"Analyzed {len(items)} items from {len(stamps)} snapshots: "
           f"{len(deals)} deals, {len(sells)} sell signals, {len(flips)} flip candidates.")
 

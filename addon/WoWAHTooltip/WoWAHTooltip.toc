@@ -1,0 +1,9 @@
+## Interface: 16001
+## Title: WoW AH Tooltip
+## Notes: Viser AH-priser og køb/salg-anbefalinger fra WoW-AH-Analyzer i tooltippen.
+## Author: Daniel
+## Version: 1.0
+## SavedVariables: WoWAHTooltipDB
+
+Data.lua
+WoWAHTooltip.lua
