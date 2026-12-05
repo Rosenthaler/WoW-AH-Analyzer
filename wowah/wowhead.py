@@ -118,3 +118,38 @@ def fetch(item_id):
             except ValueError:
                 pass
     return entry
+
+
+VENDOR_SOURCE = 5  # Wowhead source type "Vendor"
+
+
+def parse_xml(text):
+    """Pull vendor facts out of Wowhead's item XML (json + jsonEquip CDATA)."""
+    import re
+
+    def block(tag):
+        m = re.search(rf"<{tag}><!\[CDATA\[(.*?)\]\]></{tag}>", text, re.S)
+        if not m:
+            return {}
+        try:
+            return json.loads("{" + m.group(1) + "}")
+        except ValueError:
+            return {}
+
+    info, equip = block("json"), block("jsonEquip")
+    if not info and not equip:
+        return None
+    source = info.get("source") or []
+    sold_by_vendor = VENDOR_SOURCE in source and bool(equip.get("buyprice"))
+    return {
+        "vbuy": equip.get("buyprice") if sold_by_vendor else None,
+        "vendor": equip.get("sellprice"),
+        "source": source,
+    }
+
+
+def fetch_xml(item_id):
+    url = f"https://www.wowhead.com/forever/item={item_id}&xml"
+    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    with urllib.request.urlopen(req, timeout=15) as resp:
+        return parse_xml(resp.read().decode("utf-8", "replace"))

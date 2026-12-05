@@ -51,7 +51,7 @@ def profile(rows, tz, market, bucket):
     return [round(median(groups[i]), 3) if i in groups else None for i in range(size)]
 
 
-def analyze_item(key, rows, last_rows_by_item, cfg, tz, days_covered, vendor=None):
+def analyze_item(key, rows, last_rows_by_item, cfg, tz, days_covered, vendor=None, vendor_buy=None):
     rows = sorted(rows, key=lambda r: r["ts"])
     priced = [r for r in rows if r["p10"] is not None]
     if not priced:
@@ -69,6 +69,9 @@ def analyze_item(key, rows, last_rows_by_item, cfg, tz, days_covered, vendor=Non
     # sit unsold at silly prices (grey boots at 172g) would otherwise look
     # like huge bargains. Use the average sale price when there are sales.
     market = min(listed, sold_value / sold) if sold >= MIN_SALES_FOR_PRICE else listed
+    if vendor_buy:
+        # A vendor sells it: nobody pays more than that on the AH.
+        market = min(market, vendor_buy)
     cut = cfg.ah_cut
     vendor = vendor or 0
     # Never worth less than a vendor pays: that is the floor for reselling.
@@ -77,6 +80,8 @@ def analyze_item(key, rows, last_rows_by_item, cfg, tz, days_covered, vendor=Non
     if vendor and buy_below < vendor:
         buy_below = max(buy_below, min(q25_min, vendor - 1))
     sell_above = max(market, min(q75_p10, market * 1.5))
+    if vendor_buy:
+        sell_above = min(sell_above, vendor_buy)
     reliable = sold_per_day >= MIN_SOLD_PER_DAY
     current = last_rows_by_item.get(key)
     cur_min = current["min"] if current else None
@@ -135,7 +140,9 @@ def build(cfg):
     for key, rows in by_item.items():
         base = key.split(":")[0]
         meta = names.get(base, {})
-        info = analyze_item(key, rows, last_rows, cfg, tz, days_covered, meta.get("vendor"))
+        # Only Wowhead's check ("whx") says whether a vendor really sells the item.
+        vendor_buy = meta.get("vbuy") if meta.get("whx") else None
+        info = analyze_item(key, rows, last_rows, cfg, tz, days_covered, meta.get("vendor"), vendor_buy)
         if not info:
             continue
         info["id"] = int(base)
@@ -144,7 +151,7 @@ def build(cfg):
             info["name"] += f" (variant {key.split(':', 1)[1]})"
         info["quality"] = meta.get("quality")
         info["vendor"] = meta.get("vendor")
-        info["vendor_buy"] = meta.get("vbuy")
+        info["vendor_buy"] = vendor_buy
         icon = meta.get("icon")
         if icon and not icon.startswith("http"):  # bare icon name from an older cache
             icon = f"https://render.worldofwarcraft.com/classic1x-eu/icons/56/{icon}.jpg"
@@ -155,8 +162,12 @@ def build(cfg):
     cut = cfg.ah_cut
     deals, sells, flips = [], [], []
     for it in items:
+        if it.get("quality") == 0:
+            continue  # grey junk: never a recommendation
         vendor = it.get("vendor") or 0
         cur = it["cur_min"]
+        if it.get("vendor_buy") and cur is not None and cur >= it["vendor_buy"] * (1 - cut):
+            continue  # a vendor sells it for about the same or less
         # Below what a vendor pays: a sure profit, however rarely it sells on the AH.
         vendor_flip = bool(vendor and cur is not None and cur < vendor)
         liquid = it["hours"] >= MIN_HOURS and it["sold_per_day"] >= MIN_SOLD_PER_DAY

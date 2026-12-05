@@ -151,7 +151,7 @@ function itemTipHtml(it, series) {
     `<div class="line ${kind}"${color ? ` style="color:${color}"` : ""}><span>${esc(l)}</span>${r ? `<span>${esc(r)}</span>` : ""}</div>`).join("");
   const sub = !t.tt && (it.cls || t.subclass) ? `<div class="line">${esc([it.cls, t.subclass].filter(Boolean).join(" · "))}</div>` : "";
   const vendor = it.vendor ? `<div class="line sell"><span>Sælges til forhandler: ${money(it.vendor)}</span></div>` : "";
-  const vbuy = it.vendor_buy ? `<div class="kv"><span>Forhandler sælger for*</span><b>${money(it.vendor_buy)}</b></div>` : "";
+  const vbuy = it.vendor_buy ? `<div class="kv"><span>Forhandler sælger den for</span><b>${money(it.vendor_buy)}</b></div>` : "";
   const hourly = series?.hourly || [];
   return `<div class="head">${iconHtml(it, true)}<div><div class="tname q${it.quality ?? 1}">${esc(it.name)}</div>${sub}${lines}${vendor}</div></div>
     <hr><div class="ah-title">Auktionshus</div>
@@ -160,7 +160,7 @@ function itemTipHtml(it, series) {
     <div class="kv"><span>Køb under / sælg over</span><b>${money(it.buy_below)} / ${money(it.sell_above)}</b></div>
     <div class="kv"><span>Salg pr. dag (est.)</span><b>${num(it.sold_per_day, 1)}</b></div>
     <div class="kv"><span>Udbudt nu</span><b>${num(it.cur_qty)}</b></div>
-    ${vbuy}${it.vendor_buy && it.market > it.vendor_buy ? '<div class="warn">Normalprisen er over forhandlerens pris. Tjek om en forhandler sælger varen.</div>' : ""}
+    ${vbuy}${it.vendor_buy ? '<div class="warn">Kan købes hos en forhandler, så den bliver ikke anbefalet over den pris.</div>' : ""}${it.quality === 0 ? '<div class="warn">Grå vare: bliver aldrig anbefalet.</div>' : ""}
     ${series === undefined ? '<div class="loading">Henter prisgraf …</div>' : hourly.length > 1 ? `<div class="spark">${sparkline(hourly)}</div><div class="loading">Markedspris, seneste ${Math.round(hourly.length / 24) || 1} dage</div>` : ""}`;
 }
 function showItemTip(key, evt) {
@@ -374,7 +374,7 @@ async function openItem(key) {
     ["Salg pr. dag (est.)", num(it.sold_per_day, 1)], ["Omsætning pr. dag", money(it.gold_per_day)],
     ["Udbudt nu", num(it.cur_qty)], ["Udsving", pct(it.volatility)],
     ["Forhandler betaler", money(it.vendor || null)],
-    ["Forhandler sælger for*", money(it.vendor_buy || null)],
+    ["Forhandler sælger for", it.vendor_buy ? money(it.vendor_buy) : '<span class="muted">sælges ikke</span>'],
   ];
   $("#d-tiles").innerHTML = tiles.map(([l, v]) => `<div class="tile"><div class="label">${l}</div><div class="value">${v}</div></div>`).join("");
   current = { it, series: null, range: current?.range || "hourly" };

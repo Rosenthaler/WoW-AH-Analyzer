@@ -91,7 +91,6 @@ def _fetch_blizzard(api, item_id, namespaces=(FOREVER,)):
             "name": data.get("name"),
             "quality": QUALITY.get((data.get("quality") or {}).get("type")),
             "vendor": data.get("sell_price"),
-            "vbuy": data.get("purchase_price"),
             "class": (data.get("item_class") or {}).get("name"),
             "subclass": (data.get("item_subclass") or {}).get("name"),
             "ilvl": data.get("level"),
@@ -139,7 +138,7 @@ def lookup(api, item_id, now_ts):
         if wh:
             # Classic Era data only fills in the category; stats come from Wowhead.
             classic = _try(_fetch_blizzard, api, item_id, (CLASSIC,)) or {}
-            entry = {**{k: classic.get(k) for k in ("class", "subclass", "stack", "ilvl", "vbuy") if classic.get(k) is not None}, **wh}
+            entry = {**{k: classic.get(k) for k in ("class", "subclass", "stack", "ilvl") if classic.get(k) is not None}, **wh}
             entry.setdefault("icon", classic.get("icon"))
     if not entry or not entry.get("name"):
         entry = _try(_fetch_blizzard, api, item_id, (CLASSIC,)) or entry
@@ -163,13 +162,14 @@ def needs_lookup(entry, now_ts):
 def update(api, data_dir, rows, now_ts, log=print):
     path = os.path.join(data_dir, "items.json")
     cache = storage.read_json(path, {})
-    wanted, seen = [], set()
+    wanted, seen, ordered = [], set(), []
     # Most traded first, so the items that matter get looked up first.
     for r in sorted(rows, key=lambda r: -(r["sold"] * 10 + r["qty"])):
         base = r["item"].split(":")[0]
         if base in seen:
             continue
         seen.add(base)
+        ordered.append(base)
         if needs_lookup(cache.get(base), now_ts):
             wanted.append(base)
     deadline = time.time() + LOOKUP_SECONDS
@@ -185,6 +185,7 @@ def update(api, data_dir, rows, now_ts, log=print):
                     entry = {**old, "tried": now_ts}  # keep what we had
                 cache[base] = entry
                 done += 1
+    update_vendor_info(cache, now_ts, log, wanted=ordered)
     storage.write_json(path, cache)
     log(f"Items: {sum(1 for v in cache.values() if v.get('name'))} named, "
         f"{sum(1 for v in cache.values() if v.get('tt') is not None)} with tooltip, "
@@ -193,3 +194,35 @@ def update(api, data_dir, rows, now_ts, log=print):
     for v in cache.values():
         sources[v.get("src")] = sources.get(v.get("src"), 0) + 1
     log(f"Item sources: {sources}")
+
+
+VENDOR_SECONDS = 240
+
+
+def update_vendor_info(cache, now_ts, log=print, wanted=None):
+    """Ask Wowhead Forever whether a vendor sells each item, and for how much.
+
+    Blizzard's purchase_price exists for every item, vendor-sold or not, so
+    it can't tell us that. Stored as "whx" (checked time), "vbuy" (vendor
+    sells it for this, else None) and a Forever-accurate "vendor" sell price.
+    """
+    todo = [k for k in (wanted or cache) if k in cache and "whx" not in cache[k]]
+    deadline = time.time() + VENDOR_SECONDS
+    done = 0
+    with ThreadPoolExecutor(max_workers=WORKERS) as pool:
+        for i in range(0, len(todo), 60):
+            if time.time() > deadline:
+                break
+            chunk = todo[i:i + 60]
+            for key, info in zip(chunk, pool.map(lambda k: _try(wowhead.fetch_xml, k), chunk)):
+                entry = cache[key]
+                if info is None:
+                    continue  # try again next run
+                entry["whx"] = now_ts
+                entry["vbuy"] = info["vbuy"]
+                if info.get("vendor") is not None:
+                    entry["vendor"] = info["vendor"]
+                done += 1
+    left = sum(1 for v in cache.values() if "whx" not in v)
+    log(f"Vendor info: checked {done} items this run, {left} left, "
+        f"{sum(1 for v in cache.values() if v.get('vbuy'))} sold by vendors")

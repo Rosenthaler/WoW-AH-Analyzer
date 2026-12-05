@@ -45,5 +45,19 @@ class Wowhead(unittest.TestCase):
         self.assertFalse(any("Staff of Jordan" in l[0] for l in lines))
 
 
+class WowheadXml(unittest.TestCase):
+    def test_vendor_item(self):
+        from wowah import wowhead
+        xml = ('<json><![CDATA["classs":7,"id":4470,"source":[4,5],"subclass":11]]></json>'
+               '<jsonEquip><![CDATA["avgbuyout":573,"buyprice":38,"sellprice":9]]></jsonEquip>')
+        self.assertEqual(wowhead.parse_xml(xml), {"vbuy": 38, "vendor": 9, "source": [4, 5]})
+
+    def test_not_sold_by_vendor(self):
+        from wowah import wowhead
+        xml = ('<json><![CDATA["id":2589,"source":[2]]]></json>'
+               '<jsonEquip><![CDATA["avgbuyout":41,"sellprice":13]]></jsonEquip>')
+        self.assertIsNone(wowhead.parse_xml(xml)["vbuy"])
+
+
 if __name__ == "__main__":
     unittest.main()

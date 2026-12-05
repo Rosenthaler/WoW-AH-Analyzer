@@ -14,9 +14,9 @@ def rows(n, p10, mn, sold=0, sold_value=0, qty=1):
 
 
 class AnalyzeItem(unittest.TestCase):
-    def run_item(self, r, vendor=None, cur=None):
+    def run_item(self, r, vendor=None, cur=None, vendor_buy=None):
         last = {"1": {**r[-1], "min": cur if cur is not None else r[-1]["min"]}}
-        return analyze.analyze_item("1", r, last, Config(), ZoneInfo("UTC"), len(r) / 24, vendor)
+        return analyze.analyze_item("1", r, last, Config(), ZoneInfo("UTC"), len(r) / 24, vendor, vendor_buy)
 
     def test_unsold_junk_is_not_a_bargain(self):
         # Grey boots listed at 172g that never sell; one listing at 1g.
@@ -32,6 +32,11 @@ class AnalyzeItem(unittest.TestCase):
         it = self.run_item(rows(24, 1_000, 900, sold=5, sold_value=5_000), vendor=2_000)
         self.assertEqual(it["resale"], 2_000)
         self.assertGreaterEqual(it["buy_below"], 900)
+
+
+    def test_vendor_buy_caps_market(self):
+        it = AnalyzeItem.run_item(self, rows(24, 100_000, 90_000), vendor=1_000, vendor_buy=5_263)
+        self.assertEqual(it["market"], 5_263)
 
 
 if __name__ == "__main__":
