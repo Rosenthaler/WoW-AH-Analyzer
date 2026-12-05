@@ -185,7 +185,7 @@ def update(api, data_dir, rows, now_ts, log=print):
                     entry = {**old, "tried": now_ts}  # keep what we had
                 cache[base] = entry
                 done += 1
-    update_vendor_info(cache, now_ts, log, wanted=ordered)
+    update_vendor_info(api, cache, now_ts, log, wanted=ordered)
     storage.write_json(path, cache)
     log(f"Items: {sum(1 for v in cache.values() if v.get('name'))} named, "
         f"{sum(1 for v in cache.values() if v.get('tt') is not None)} with tooltip, "
@@ -199,14 +199,38 @@ def update(api, data_dir, rows, now_ts, log=print):
 VENDOR_SECONDS = 240
 
 
-def update_vendor_info(cache, now_ts, log=print, wanted=None):
+def _purchase_quantity(api, item_id):
+    """Vendors sell some items in bundles (ammo comes 200 at a time); Wowhead's
+    buyprice is for the bundle. Blizzard's item data has the bundle size."""
+    for ns in (FOREVER, CLASSIC):
+        try:
+            data, _ = api.get(f"/data/wow/item/{item_id}", ns)
+            return max(1, int(data.get("purchase_quantity") or 1))
+        except ApiError as err:
+            if err.status != 404:
+                raise
+    return 1
+
+
+def update_vendor_info(api, cache, now_ts, log=print, wanted=None):
     """Ask Wowhead Forever whether a vendor sells each item, and for how much.
 
     Blizzard's purchase_price exists for every item, vendor-sold or not, so
     it can't tell us that. Stored as "whx" (checked time), "vbuy" (vendor
     sells it for this, else None) and a Forever-accurate "vendor" sell price.
     """
-    todo = [k for k in (wanted or cache) if k in cache and "whx" not in cache[k]]
+    todo = [k for k in (wanted or cache) if k in cache and
+            ("whx" not in cache[k] or (cache[k].get("vbuy") and "vqty" not in cache[k]))]
+
+    def check(key):
+        info = _try(wowhead.fetch_xml, key)
+        if info and info["vbuy"]:
+            qty = _try(_purchase_quantity, api, key)
+            if qty is None:
+                return None  # try again next run
+            info["vqty"] = qty
+        return info
+
     deadline = time.time() + VENDOR_SECONDS
     done = 0
     with ThreadPoolExecutor(max_workers=WORKERS) as pool:
@@ -214,15 +238,18 @@ def update_vendor_info(cache, now_ts, log=print, wanted=None):
             if time.time() > deadline:
                 break
             chunk = todo[i:i + 60]
-            for key, info in zip(chunk, pool.map(lambda k: _try(wowhead.fetch_xml, k), chunk)):
+            for key, info in zip(chunk, pool.map(check, chunk)):
                 entry = cache[key]
                 if info is None:
                     continue  # try again next run
                 entry["whx"] = now_ts
-                entry["vbuy"] = info["vbuy"]
+                qty = info.get("vqty") or 1
+                entry["vbuy"] = info["vbuy"] / qty if info["vbuy"] else None  # price per item
+                if info["vbuy"]:
+                    entry["vqty"] = qty
                 if info.get("vendor") is not None:
                     entry["vendor"] = info["vendor"]
                 done += 1
     left = sum(1 for v in cache.values() if "whx" not in v)
     log(f"Vendor info: checked {done} items this run, {left} left, "
-        f"{sum(1 for v in cache.values() if v.get('vbuy'))} sold by vendors")
+        f"{sum(1 for v in cache.values() if v.get('vbuy') and v.get('whx'))} sold by vendors")

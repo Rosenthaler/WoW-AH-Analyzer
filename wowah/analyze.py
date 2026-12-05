@@ -141,7 +141,7 @@ def build(cfg):
         base = key.split(":")[0]
         meta = names.get(base, {})
         # Only Wowhead's check ("whx") says whether a vendor really sells the item.
-        vendor_buy = meta.get("vbuy") if meta.get("whx") else None
+        vendor_buy = meta.get("vbuy") if meta.get("whx") and "vqty" in meta else None
         info = analyze_item(key, rows, last_rows, cfg, tz, days_covered, meta.get("vendor"), vendor_buy)
         if not info:
             continue
