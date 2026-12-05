@@ -10,6 +10,7 @@ from zoneinfo import ZoneInfo
 
 from . import storage
 from .config import Config
+from .wowhead import PROFESSIONS
 
 MIN_HOURS = 12          # hourly points before an item gets recommendations
 MIN_SOLD_PER_DAY = 1.0  # liquidity floor for buy/sell lists
@@ -19,6 +20,10 @@ MIN_VENDOR_ROI = 0.10
 OUTLIER_HOUR = 5
 OUTLIER_SALE_HOUR = 3    # wanted profit on top of the AH cut
 MAX_ITEM_FILES = 2000
+MIN_TIME_GAIN = 0.05     # best day/hour only shown when it is at least 5 % dearer
+MAX_DAYS_TO_SELL = 7     # skip buys that would sit on the AH longer than this
+BUY_DAYS = 2             # buy at most this many days of sales
+MAX_CRAFTS = 600
 TOOLTIP_SHARDS = 64
 
 
@@ -40,8 +45,10 @@ def rint(x):
     return None if x is None else int(round(x))
 
 
-def profile(rows, tz, market, bucket):
-    """Median price relative to the item's normal price per weekday or hour."""
+def profile(rows, tz, market, bucket, counts=None):
+    """Median price relative to the item's normal price per weekday or hour.
+
+    `counts`, if given, is filled with the number of samples per bucket."""
     groups = {}
     for r in rows:
         if r["p10"] is None or not market:
@@ -50,7 +57,21 @@ def profile(rows, tz, market, bucket):
         k = local.weekday() if bucket == "weekday" else local.hour
         groups.setdefault(k, []).append(r["p10"] / market)
     size = 7 if bucket == "weekday" else 24
+    if counts is not None:
+        counts.extend(len(groups.get(i, ())) for i in range(size))
     return [round(median(groups[i]), 3) if i in groups else None for i in range(size)]
+
+
+def best_times(values, counts, min_samples, min_buckets):
+    """Cheapest and dearest bucket, and how much dearer, when the data allows it."""
+    ok = [(v, i) for i, (v, n) in enumerate(zip(values, counts)) if v is not None and n >= min_samples]
+    if len(ok) < min_buckets:
+        return None
+    lo, hi = min(ok), max(ok)
+    gain = hi[0] / lo[0] - 1 if lo[0] else 0
+    if gain < MIN_TIME_GAIN:
+        return None
+    return {"buy": lo[1], "sell": hi[1], "gain": round(gain, 3)}
 
 
 def analyze_item(key, rows, last_rows_by_item, cfg, tz, days_covered, vendor=None, vendor_buy=None):
@@ -92,6 +113,9 @@ def analyze_item(key, rows, last_rows_by_item, cfg, tz, days_covered, vendor=Non
     if vendor_buy:
         sell_above = min(sell_above, vendor_buy)
     reliable = sold_per_day >= MIN_SOLD_PER_DAY
+    wd_n, h_n = [], []
+    weekday = profile(priced, tz, market, "weekday", wd_n)
+    hour = profile(priced, tz, market, "hour", h_n)
     current = last_rows_by_item.get(key)
     cur_min = current["min"] if current else None
     cur_qty = current["qty"] if current else 0
@@ -110,8 +134,11 @@ def analyze_item(key, rows, last_rows_by_item, cfg, tz, days_covered, vendor=Non
         "cur_qty": cur_qty,
         "cur_vs_market": round(cur_min / market, 3) if cur_min and market and reliable else None,
         "resale": rint(resale),
-        "weekday": profile(priced, tz, market, "weekday"),
-        "hour": profile(priced, tz, market, "hour"),
+        "supply_days": round(cur_qty / sold_per_day, 1) if sold_per_day and cur_qty else None,
+        "best_hour": best_times(hour, h_n, 2, 16) if reliable else None,
+        "best_day": best_times(weekday, wd_n, 6, 5) if reliable else None,
+        "weekday": weekday,
+        "hour": hour,
     }
 
 
@@ -123,6 +150,54 @@ def cheap_quantity(snapshot, key, limit):
             qty += n
             cost += unit * n
     return qty, cost
+
+
+def crafting(items, names, cut):
+    """Craft-and-sell profit for every known recipe whose product is on the AH.
+
+    Each reagent costs the cheaper of its vendor price and its normal AH price.
+    Returns (crafts, reagent info for reagents that aren't AH items).
+    """
+    by_id = {}
+    for it in items:
+        if ":" not in it["key"]:
+            by_id[it["id"]] = it
+    out, extra = [], {}
+    for it in items:
+        if ":" in it["key"] or it.get("quality") == 0 or it["hours"] < MIN_HOURS:
+            continue
+        for rec in names.get(str(it["id"]), {}).get("craft") or ():
+            mats, cost = [], 0
+            for mid, count in rec["m"]:
+                meta = names.get(str(mid), {})
+                vbuy = meta.get("vbuy") if meta.get("whx") and "vqty" in meta else None
+                ah = by_id.get(mid, {}).get("market")
+                options = [(p, src) for p, src in ((vbuy, "vendor"), (ah, "ah")) if p]
+                if not options:
+                    cost = None
+                    break
+                unit, src = min(options)
+                mats.append([mid, count, rint(unit), src])
+                cost += unit * count
+                if mid not in by_id:
+                    extra[str(mid)] = {k: meta.get(k) for k in ("name", "quality", "icon")}
+            if not cost:
+                continue
+            value = it["resale"] * rec["n"]
+            profit = value - cost
+            if profit <= 0:
+                continue
+            crafts_per_day = it["sold_per_day"] / rec["n"]
+            out.append({"key": it["key"], "skill": PROFESSIONS.get(rec["sk"], str(rec["sk"])),
+                        "spell": rec["sp"], "n": rec["n"], "mats": mats,
+                        "cost": rint(cost), "value": rint(value), "profit": rint(profit),
+                        "roi": round(profit / cost, 2),
+                        "profit_day": rint(profit * min(crafts_per_day, 20))})
+    out.sort(key=lambda c: -c["profit_day"])
+    out = out[:MAX_CRAFTS]
+    used = {str(m[0]) for c in out for m in c["mats"]}
+    return out, {k: v for k, v in extra.items() if k in used}
+
 
 
 def build(cfg):
@@ -194,7 +269,15 @@ def build(cfg):
             vendor_sale = vendor >= market * (1 - cut) or not liquid
             if vendor_sale:
                 resale = vendor  # rarely sells on the AH: count only on the vendor
-            take = qty if vendor_sale else min(qty, max(1, round(it["sold_per_day"] * 2))) if qty else 0
+            take = qty if vendor_sale else min(qty, max(1, round(it["sold_per_day"] * BUY_DAYS))) if qty else 0
+            # Sales velocity: what is already listed below the normal price has to
+            # sell before ours does. Skip buys that would pile up.
+            days = None
+            if not vendor_sale and take:
+                competing = max(0, cheap_quantity(snapshot, it["key"], market)[0] - qty)
+                days = round((competing + take) / it["sold_per_day"], 1)
+                if days > MAX_DAYS_TO_SELL:
+                    take = 0
             avg_cost = cost / qty if qty else cur
             profit_unit = resale - avg_cost
             # Skip vendor flips worth only a few copper.
@@ -207,6 +290,7 @@ def build(cfg):
                               "lots": [list(lot) for lot in lots],
                               "sell_net": resale,
                               "sell_to": "vendor" if vendor_sale else "ah",
+                              "days": days,
                               "profit_unit": rint(profit_unit),
                               "profit_total": rint(profit_unit * take),
                               "roi": round(profit_unit / avg_cost, 2) if avg_cost else None})
@@ -216,8 +300,9 @@ def build(cfg):
             sells.append({"key": it["key"], "premium": round(cur / market - 1, 3)})
         spread = it["sell_above"] * (1 - cut) - it["buy_below"]
         if spread > 0 and it["sell_above"] * (1 - cut) > vendor:
-            flips.append({"key": it["key"], "spread": rint(spread),
+            flips.append({"key": it["key"], "spread": rint(spread), "best_hour": it.get("best_hour"),
                           "score": rint(spread * min(it["sold_per_day"], 20))})
+    crafts, reagents = crafting(items, names, cut)
     deals.sort(key=lambda d: -d["profit_total"])
     sells.sort(key=lambda d: -d["premium"])
     flips.sort(key=lambda d: -d["score"])
@@ -291,6 +376,8 @@ def build(cfg):
         "deals": deals[:300],
         "sells": sells[:100],
         "flips": flips[:100],
+        "crafts": crafts,
+        "reagents": reagents,
         "market_pattern": market_pattern,
     }
     storage.write_json(os.path.join(out_dir, "summary.json"), summary, compact=True)

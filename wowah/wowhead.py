@@ -145,7 +145,41 @@ def parse_xml(text):
         "vbuy": equip.get("buyprice") if sold_by_vendor else None,
         "vendor": equip.get("sellprice"),
         "source": source,
+        "craft": parse_recipes(text, info),
     }
+
+
+# Wowhead skill line ids of the professions that make tradeable items.
+PROFESSIONS = {
+    171: "Alchemy", 164: "Blacksmithing", 185: "Cooking", 333: "Enchanting",
+    202: "Engineering", 129: "First Aid", 2942: "First Aid", 165: "Leatherworking",
+    186: "Mining", 197: "Tailoring",
+}
+
+
+def parse_recipes(text, info):
+    """Recipes that make this item: [{sp, sk, n, m: [[reagent id, count], ...]}].
+
+    The <createdBy> block lists every spell that creates the item, test spells
+    included; json.sourcemore says which of them a profession teaches.
+    """
+    import re
+    taught = {m.get("ti"): m.get("s") for m in info.get("sourcemore") or []
+              if isinstance(m, dict) and m.get("t") == 6 and m.get("s") in PROFESSIONS}
+    out, names = [], {}
+    for sp in re.finditer(r'<spell id="(\d+)"[^>]*?minCount="(\d+)" maxCount="(\d+)">(.*?)</spell>', text, re.S):
+        spell, lo, hi, body = int(sp.group(1)), int(sp.group(2)), int(sp.group(3)), sp.group(4)
+        if spell not in taught:
+            continue
+        mats = []
+        for r in re.finditer(r"<reagent ([^>]*)/>", body):
+            a = dict(re.findall(r'(\w+)="([^"]*)"', r.group(1)))
+            if a.get("id") and a.get("count"):
+                mats.append([int(a["id"]), int(a["count"])])
+                names[a["id"]] = {"name": a.get("name"), "quality": int(a.get("quality") or 1), "icon": a.get("icon")}
+        if mats:
+            out.append({"sp": spell, "sk": taught[spell], "n": (lo + hi) / 2, "m": mats})
+    return {"recipes": out, "reagents": names} if out else None
 
 
 def fetch_xml(item_id):

@@ -30,6 +30,14 @@ def main(out):
     names = {k: {"name": f"TEST vare {k}", "quality": random.randint(1, 4), "tried": 0, "icon": icon,
                  "class": random.choice(["Armor", "Trade Goods", "Consumable"]), "tt": tt, "vendor": int(items[k][0] * 0.3), "vbuy": int(items[k][0] * 1.2), "v": 4}
              for k in items}
+    keys = sorted(items, key=lambda k: items[k][0])
+    for i, k in enumerate(keys[20:40]):
+        mats = [[int(keys[i]), random.randint(1, 4)], [int(keys[i + 1]), random.randint(1, 3)], [9999, 1]]
+        names[k]["craft"] = [{"sp": 50000 + i, "sk": random.choice([171, 197, 202, 165, 164]), "n": 1, "m": mats}]
+    names["9999"] = {"name": "TEST tråd (forhandler)", "quality": 1, "icon": icon, "whx": 1, "vqty": 1, "vbuy": 150, "reagent": True}
+    for k in names:
+        names[k].setdefault("whx", 1)
+        names[k].setdefault("vqty", 1)
     os.makedirs(data_dir, exist_ok=True)
     storage.write_json(os.path.join(data_dir, "items.json"), names)
     storage.write_json(os.path.join(data_dir, "state.json"), {"house_name": "SIMULERET", "last_auction_count": 0})

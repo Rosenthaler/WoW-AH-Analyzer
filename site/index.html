@@ -28,12 +28,13 @@
     <button data-tab="plan">Indkøbsplan</button>
     <button data-tab="sells">Sælg nu <span class="badge" id="n-sells"></span></button>
     <button data-tab="flips">Flip-varer <span class="badge" id="n-flips"></span></button>
+    <button data-tab="crafts">Crafting <span class="badge" id="n-crafts"></span></button>
     <button data-tab="all">Alle varer <span class="badge" id="n-all"></span></button>
     <button data-tab="patterns">Mønstre</button>
   </nav>
 
   <section id="panel-deals" class="panel active">
-    <p class="hint">Varer der lige nu ligger under <b>køb under</b>-prisen og sælger mindst én gang om dagen. Fortjenesten er efter 5 % AH-gebyr, når du sælger til normalprisen, eller hvad en forhandler betaler, hvis det giver mest. Ligger en vare under forhandlerprisen, er fortjenesten sikker, og den kommer med uanset hvor lidt den sælger. Foreslået antal er højst cirka to dages salg, når den skal sælges på AH.</p>
+    <p class="hint">Varer der lige nu ligger under <b>køb under</b>-prisen og sælger mindst én gang om dagen. Fortjenesten er efter 5 % AH-gebyr, når du sælger til normalprisen, eller hvad en forhandler betaler, hvis det giver mest. Ligger en vare under forhandlerprisen, er fortjenesten sikker, og den kommer med uanset hvor lidt den sælger. Foreslået antal er højst cirka to dages salg, når den skal sælges på AH. <b>Salgstid</b> er hvor mange dage det tager at sælge dine, når det der allerede ligger billigere skal sælges først. Varer der ville ligge mere end en uge bliver ikke anbefalet.</p>
     <div class="card table-wrap"><table id="t-deals"></table></div>
   </section>
   <section id="panel-plan" class="panel">
@@ -55,6 +56,11 @@
   <section id="panel-flips" class="panel">
     <p class="hint">Stor afstand mellem billige og dyre timer, ganget med hvor meget varen sælger. Gode at holde øje med, også når de ikke er billige lige nu.</p>
     <div class="card table-wrap"><table id="t-flips"></table></div>
+  </section>
+  <section id="panel-crafts" class="panel">
+    <p class="hint">Opskrifter hvor det kan betale sig at købe materialerne og crafte varen i stedet for at købe den. Hvert materiale regnes til det billigste af forhandlerprisen og normalprisen på AH. Salgsværdien er normalprisen efter 5 % AH-gebyr. <b>Fortjeneste/dag</b> tager højde for hvor mange der sælges om dagen. Vælg dine fag nedenfor.</p>
+    <div class="card prof-filter" id="prof-filter"></div>
+    <div class="card table-wrap"><table id="t-crafts"></table></div>
   </section>
   <section id="panel-all" class="panel">
     <div class="filters">
@@ -90,6 +96,7 @@
       <figure><figcaption>Pris pr. ugedag (100 % = normal)</figcaption><div id="c-item-wd" class="chart"></div></figure>
       <figure><figcaption>Pris pr. time (100 % = normal)</figcaption><div id="c-item-h" class="chart"></div></figure>
     </div>
+    <div id="d-crafts"></div>
   </aside>
 
   <div id="tooltip" role="tooltip" hidden></div>

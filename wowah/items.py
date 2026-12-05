@@ -197,6 +197,7 @@ def update(api, data_dir, rows, now_ts, log=print):
 
 
 VENDOR_SECONDS = 240
+WHX_VERSION = 2  # 2: also stores crafting recipes
 
 
 def _purchase_quantity(api, item_id):
@@ -219,8 +220,13 @@ def update_vendor_info(api, cache, now_ts, log=print, wanted=None):
     it can't tell us that. Stored as "whx" (checked time), "vbuy" (vendor
     sells it for this, else None) and a Forever-accurate "vendor" sell price.
     """
-    todo = [k for k in (wanted or cache) if k in cache and
-            ("whx" not in cache[k] or (cache[k].get("vbuy") and "vqty" not in cache[k]))]
+    def stale(e):
+        return e.get("whv", 1) < WHX_VERSION or (e.get("vbuy") and "vqty" not in e)
+
+    todo = [k for k in (wanted or cache) if k in cache and stale(cache[k])]
+    # Reagents that never show up on the AH still need their vendor price.
+    queued = set(todo)
+    todo += [k for k, e in cache.items() if e.get("reagent") and k not in queued and stale(e)]
 
     def check(key):
         info = _try(wowhead.fetch_xml, key)
@@ -249,7 +255,19 @@ def update_vendor_info(api, cache, now_ts, log=print, wanted=None):
                     entry["vqty"] = qty
                 if info.get("vendor") is not None:
                     entry["vendor"] = info["vendor"]
+                entry["whv"] = WHX_VERSION
+                craft = info.get("craft")
+                if craft:
+                    entry["craft"] = craft["recipes"]
+                    for rid, r in craft["reagents"].items():
+                        if rid not in cache and r.get("name"):
+                            cache[rid] = {"name": r["name"], "quality": r["quality"],
+                                          "icon": wowhead.ICON_URL.format(r["icon"]) if r.get("icon") else None,
+                                          "src": "wowhead-reagent", "reagent": True}
+                else:
+                    entry.pop("craft", None)
                 done += 1
-    left = sum(1 for v in cache.values() if "whx" not in v)
+    left = sum(1 for v in cache.values() if v.get("whv", 1) < WHX_VERSION)
     log(f"Vendor info: checked {done} items this run, {left} left, "
-        f"{sum(1 for v in cache.values() if v.get('vbuy') and v.get('whx'))} sold by vendors")
+        f"{sum(1 for v in cache.values() if v.get('vbuy') and v.get('whx'))} sold by vendors, "
+        f"{sum(1 for v in cache.values() if v.get('craft'))} craftable")

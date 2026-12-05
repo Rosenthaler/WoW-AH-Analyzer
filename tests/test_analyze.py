@@ -48,5 +48,28 @@ class AnalyzeItem(unittest.TestCase):
         self.assertLess(it["gold_per_day"], 10_000)
 
 
+class Crafting(unittest.TestCase):
+    def test_cheapest_source_per_reagent(self):
+        items = [
+            {"key": "2581", "id": 2581, "quality": 1, "hours": 24, "resale": 100, "sold_per_day": 10, "market": 105},
+            {"key": "2589", "id": 2589, "quality": 1, "hours": 24, "resale": 19, "sold_per_day": 50, "market": 20},
+        ]
+        names = {"2581": {"craft": [{"sp": 3276, "sk": 129, "n": 1, "m": [[2589, 2], [3371, 1]]}]},
+                 "3371": {"name": "Empty Vial", "whx": 1, "vqty": 1, "vbuy": 4}}
+        crafts, reagents = analyze.crafting(items, names, 0.05)
+        self.assertEqual(len(crafts), 1)
+        c = crafts[0]
+        self.assertEqual(c["cost"], 44)
+        self.assertEqual(c["profit"], 56)
+        self.assertEqual(c["mats"][1], [3371, 1, 4, "vendor"])
+        self.assertEqual(c["skill"], "First Aid")
+        self.assertIn("3371", reagents)
+
+    def test_unknown_reagent_price_skips_recipe(self):
+        items = [{"key": "1", "id": 1, "quality": 1, "hours": 24, "resale": 100, "sold_per_day": 1, "market": 100}]
+        names = {"1": {"craft": [{"sp": 9, "sk": 197, "n": 1, "m": [[2, 1]]}]}}
+        self.assertEqual(analyze.crafting(items, names, 0.05)[0], [])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -50,13 +50,26 @@ class WowheadXml(unittest.TestCase):
         from wowah import wowhead
         xml = ('<json><![CDATA["classs":7,"id":4470,"source":[4,5],"subclass":11]]></json>'
                '<jsonEquip><![CDATA["avgbuyout":573,"buyprice":38,"sellprice":9]]></jsonEquip>')
-        self.assertEqual(wowhead.parse_xml(xml), {"vbuy": 38, "vendor": 9, "source": [4, 5]})
+        self.assertEqual(wowhead.parse_xml(xml), {"vbuy": 38, "vendor": 9, "source": [4, 5], "craft": None})
 
     def test_not_sold_by_vendor(self):
         from wowah import wowhead
         xml = ('<json><![CDATA["id":2589,"source":[2]]]></json>'
                '<jsonEquip><![CDATA["avgbuyout":41,"sellprice":13]]></jsonEquip>')
         self.assertIsNone(wowhead.parse_xml(xml)["vbuy"])
+
+    def test_recipes(self):
+        from wowah import wowhead
+        xml = ('<item><json><![CDATA["id":2581,"source":[1],"sourcemore":[{"c":9,"s":129,"t":6,"ti":3276}]]]></json>'
+               '<jsonEquip><![CDATA["sellprice":20]]></jsonEquip><createdBy>'
+               '<spell id="3276" name="Heavy Linen Bandage" icon="x" minCount="1" maxCount="1">'
+               '<reagent id="2589" name="Linen Cloth" quality="1" icon="cloth" count="2" /></spell>'
+               '<spell id="27057" name="Test Black Diamond" icon="x" minCount="1" maxCount="1">'
+               '<reagent id="18335" name="Pristine Black Diamond" quality="3" icon="gem" count="2" /></spell>'
+               '</createdBy></item>')
+        craft = wowhead.parse_xml(xml)["craft"]
+        self.assertEqual(craft["recipes"], [{"sp": 3276, "sk": 129, "n": 1.0, "m": [[2589, 2]]}])
+        self.assertEqual(craft["reagents"]["2589"]["name"], "Linen Cloth")
 
 
 if __name__ == "__main__":

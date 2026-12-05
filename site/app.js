@@ -71,6 +71,23 @@ function table(el, columns, rows, empty, defaultSort = null) {
 }
 
 const I = (r) => ITEMS[r.key];
+const days = (d) => d === null || d === undefined ? "–" : d < 1 ? "under 1 dag" : `${num(d, d < 10 ? 1 : 0)} dage`;
+function bestText(b, labels, prefix = "") {
+  if (!b) return null;
+  return `Billigst ${prefix}${labels[b.buy]}, dyrest ${prefix}${labels[b.sell]} <span class="muted">(+${pct(b.gain)})</span>`;
+}
+const HOUR_LABELS = HOURS.map((h) => `${h}`);
+// Name/icon for a reagent: an AH item, or one only a vendor sells.
+function matInfo(id) {
+  return ITEMS[String(id)] || { id, ...(SUMMARY.reagents?.[id] || { name: `Item ${id}` }) };
+}
+function matsHtml(mats) {
+  return `<span class="mats">${mats.map(([id, n, unit, src]) => {
+    const m = matInfo(id);
+    const title = `${money(unit, false)} pr. stk. hos ${src === "vendor" ? "forhandler" : "AH"}`;
+    return `<span class="mat"${ITEMS[String(id)] ? ` data-tip="${id}"` : ` title="${esc(title)}"`}>${iconHtml(m)}<span class="n">${n}×</span><span class="q${m.quality ?? 1}">${esc(m.name)}</span>${src === "vendor" ? ' <span class="pill vendor">F</span>' : ""}</span>`;
+  }).join("")}</span>`;
+}
 const col = {
   name: { key: "name", label: "Vare", fmt: (r) => nameCell(I(r)), sort: (r) => I(r).name },
   cur: { key: "cur", label: "Billigste nu", fmt: (r) => money(I(r).cur_min), sort: (r) => I(r).cur_min ?? 0 },
@@ -82,6 +99,8 @@ const col = {
   vol: { key: "vol", label: "Udsving", fmt: (r) => pct(I(r).volatility), sort: (r) => I(r).volatility ?? 0 },
   qty: { key: "qty", label: "Udbudt", fmt: (r) => num(I(r).cur_qty), sort: (r) => I(r).cur_qty },
   vendor: { key: "vendor", label: "Forhandler betaler", fmt: (r) => money(I(r).vendor || null), sort: (r) => I(r).vendor || 0 },
+  supply: { key: "supply", label: "Udbud rækker", fmt: (r) => days(I(r).supply_days), sort: (r) => I(r).supply_days ?? 1e9 },
+  bestH: { key: "besth", label: "Bedste tidspunkt", fmt: (r) => I(r).best_hour ? `<span class="when">${bestText(I(r).best_hour, HOUR_LABELS, "kl. ")}</span>` : '<span class="muted">–</span>', sort: (r) => I(r).best_hour?.gain ?? 0 },
   vs: { key: "vs", label: "Nu vs. normal", fmt: (r) => { const v = I(r).cur_vs_market; return v ? `<span class="pill ${v < 1 ? "good" : "bad"}">${v < 1 ? "" : "+"}${pct(v - 1)}</span>` : "–"; }, sort: (r) => I(r).cur_vs_market ?? 9 },
 };
 
@@ -99,17 +118,52 @@ function renderTables() {
     { key: "n", label: "Køb antal", fmt: (r) => `${num(r.suggest_qty)} <span class="muted">af ${num(r.qty_cheap)}</span>`, sort: (r) => r.suggest_qty },
     { key: "pt", label: "Fortjeneste i alt", fmt: (r) => money(r.profit_total), sort: (r) => r.profit_total },
     { key: "roi", label: "Afkast", fmt: (r) => `<span class="pill good">${pct(r.roi)}</span>`, sort: (r) => r.roi },
-    { key: "to", label: "Sælg til", fmt: (r) => sellTo(r.sell_to), sort: (r) => r.sell_to || "" }, col.sold],
+    { key: "to", label: "Sælg til", fmt: (r) => sellTo(r.sell_to), sort: (r) => r.sell_to || "" }, col.sold,
+    { key: "days", label: "Salgstid", fmt: (r) => r.sell_to === "vendor" ? '<span class="muted">straks</span>' : days(r.days), sort: (r) => r.days ?? 0 }],
     deals, waiting || "Ingen gode køb lige nu. Kig igen om lidt.");
   table($("#t-sells"), [col.name, col.cur, col.sell, col.market,
     { key: "pr", label: "Over normal", fmt: (r) => `<span class="pill good">+${pct(r.premium)}</span>`, sort: (r) => r.premium }, col.sold, col.qty],
     sells, waiting || "Ingen varer er dyre lige nu.");
   table($("#t-flips"), [col.name, col.buy, col.sell,
     { key: "sp", label: "Margin/stk.", cls: "good", fmt: (r) => money(r.spread), sort: (r) => r.spread },
-    col.sold, col.vol, col.cur, col.vs],
+    col.sold, col.supply, col.cur, col.vs, col.bestH],
     flips, waiting || "Ingen kandidater endnu.");
-  table($("#t-all"), [col.name, col.cur, col.market, col.buy, col.sell, col.vendor, col.vs, col.sold, col.gold, col.qty],
+  renderCrafts(match);
+  table($("#t-all"), [col.name, col.cur, col.market, col.buy, col.sell, col.vendor, col.vs, col.sold, col.supply, col.gold, col.qty],
     all, "Ingen varer fundet.");
+}
+
+// ---------- crafting ----------
+function chosenProfs() {
+  try { return JSON.parse(localStorage.getItem("profs") || "null"); } catch (e) { return null; }
+}
+function renderProfFilter() {
+  const profs = [...new Set((SUMMARY.crafts || []).map((c) => c.skill))].sort();
+  const chosen = chosenProfs();
+  $("#prof-filter").innerHTML = profs.length ? profs.map((p) =>
+    `<label><input type="checkbox" value="${esc(p)}" ${!chosen || chosen.includes(p) ? "checked" : ""}> ${esc(p)}</label>`).join("")
+    + '<span class="muted">Dit valg gemmes i browseren</span>' : '<span class="muted">Ingen opskrifter endnu.</span>';
+  $("#prof-filter").querySelectorAll("input").forEach((cb) => cb.onchange = () => {
+    localStorage.setItem("profs", JSON.stringify([...$("#prof-filter").querySelectorAll("input:checked")].map((x) => x.value)));
+    renderTables();
+  });
+}
+function renderCrafts(match) {
+  const chosen = chosenProfs();
+  const f = $("#search").value.trim().toLowerCase();
+  const rows = (SUMMARY.crafts || []).filter((c) => (!chosen || chosen.includes(c.skill)) && ITEMS[c.key] &&
+    (match(c) || (f && c.mats.some(([id]) => matInfo(id).name.toLowerCase().includes(f)))));
+  $("#n-crafts").textContent = rows.length || "";
+  table($("#t-crafts"), [col.name,
+    { key: "sk", label: "Fag", fmt: (r) => esc(r.skill), sort: (r) => r.skill },
+    { key: "m", label: "Materialer", fmt: (r) => matsHtml(r.mats), sort: (r) => r.mats.length },
+    { key: "c", label: "Materialepris", fmt: (r) => money(r.cost), sort: (r) => r.cost },
+    { key: "v", label: "Salgsværdi", fmt: (r) => money(r.value) + (r.n !== 1 ? ` <span class="muted">(${num(r.n, 1)} stk.)</span>` : ""), sort: (r) => r.value },
+    { key: "p", label: "Fortjeneste/craft", cls: "good", fmt: (r) => money(r.profit), sort: (r) => r.profit },
+    { key: "r", label: "Afkast", fmt: (r) => `<span class="pill good">${pct(r.roi)}</span>`, sort: (r) => r.roi },
+    col.sold, col.supply,
+    { key: "pd", label: "Fortjeneste/dag", fmt: (r) => money(r.profit_day), sort: (r) => r.profit_day }],
+    rows, SUMMARY.crafts?.length ? "Ingen rentable opskrifter for de valgte fag." : "Opskrifterne hentes stadig fra Wowhead. Kig igen om en time eller to.", "pd");
 }
 
 // ---------- chart tooltip ----------
@@ -159,7 +213,9 @@ function itemTipHtml(it, series) {
     <div class="kv"><span>Normalpris</span><b>${money(it.market)}</b></div>
     <div class="kv"><span>Køb under / sælg over</span><b>${money(it.buy_below)} / ${money(it.sell_above)}</b></div>
     <div class="kv"><span>Salg pr. dag (est.)</span><b>${num(it.sold_per_day, 1)}</b></div>
-    <div class="kv"><span>Udbudt nu</span><b>${num(it.cur_qty)}</b></div>
+    <div class="kv"><span>Udbudt nu</span><b>${num(it.cur_qty)}${it.supply_days ? ` <span class="muted">(${days(it.supply_days)} salg)</span>` : ""}</b></div>
+    ${it.best_hour ? `<div class="kv"><span>Tid på døgnet</span><b class="when">${bestText(it.best_hour, HOUR_LABELS, "kl. ")}</b></div>` : ""}
+    ${it.best_day ? `<div class="kv"><span>Ugedag</span><b class="when">${bestText(it.best_day, WEEKDAYS)}</b></div>` : ""}
     ${vbuy}${it.vendor_buy ? '<div class="warn">Kan købes hos en forhandler, så den bliver ikke anbefalet over den pris.</div>' : ""}${it.quality === 0 ? '<div class="warn">Grå vare: bliver aldrig anbefalet.</div>' : ""}
     ${series === undefined ? '<div class="loading">Henter prisgraf …</div>' : hourly.length > 1 ? `<div class="spark">${sparkline(hourly)}</div><div class="loading">Markedspris, seneste ${Math.round(hourly.length / 24) || 1} dage</div>` : ""}`;
 }
@@ -372,10 +428,15 @@ async function openItem(key) {
     ["Billigste nu", money(it.cur_min)], ["Normalpris", money(it.market)],
     ["Køb under", money(it.buy_below)], ["Sælg over", money(it.sell_above)],
     ["Salg pr. dag (est.)", num(it.sold_per_day, 1)], ["Omsætning pr. dag", money(it.gold_per_day)],
-    ["Udbudt nu", num(it.cur_qty)], ["Udsving", pct(it.volatility)],
+    ["Udbudt nu", num(it.cur_qty)], ["Udbuddet rækker", days(it.supply_days)], ["Udsving", pct(it.volatility)],
+    ["Bedste tid på døgnet", bestText(it.best_hour, HOUR_LABELS, "kl. ") || '<span class="muted">ikke nok data endnu</span>'],
+    ["Bedste ugedag", bestText(it.best_day, WEEKDAYS) || '<span class="muted">kræver ca. en uges data</span>'],
     ["Forhandler betaler", money(it.vendor || null)],
     ["Forhandler sælger for", it.vendor_buy ? money(it.vendor_buy) : '<span class="muted">sælges ikke</span>'],
   ];
+  const recipes = (SUMMARY.crafts || []).filter((c) => c.key === key);
+  $("#d-crafts").innerHTML = recipes.length ? `<h3>Kan craftes med fortjeneste</h3>${recipes.map((c) =>
+    `<div class="tile"><div class="label">${esc(c.skill)}: materialer for ${money(c.cost)}, fortjeneste ${money(c.profit)} pr. craft</div><div>${matsHtml(c.mats)}</div></div>`).join("")}` : "";
   $("#d-tiles").innerHTML = tiles.map(([l, v]) => `<div class="tile"><div class="label">${l}</div><div class="value">${v}</div></div>`).join("");
   current = { it, series: null, range: current?.range || "hourly" };
   drawDetail();
@@ -447,6 +508,7 @@ async function boot() {
   const classes = [...new Set(SUMMARY.items.map((it) => it.cls).filter(Boolean))].sort();
   $("#cls-filter").innerHTML += classes.map((c) => `<option>${esc(c)}</option>`).join("");
   renderKpis();
+  renderProfFilter();
   renderTables();
   try {
     const saved = JSON.parse(localStorage.getItem("plan") || "{}");
@@ -459,7 +521,7 @@ async function boot() {
   $("#search").addEventListener("input", () => {
     renderTables();
     const active = document.querySelector(".tabs button.active").dataset.tab;
-    const count = { deals: "#n-deals", sells: "#n-sells", flips: "#n-flips" }[active];
+    const count = { deals: "#n-deals", sells: "#n-sells", flips: "#n-flips", crafts: "#n-crafts" }[active];
     if ($("#search").value.trim() && (active === "patterns" || (count && !$(count).textContent))) {
       document.querySelector('.tabs button[data-tab="all"]').click();
     }
