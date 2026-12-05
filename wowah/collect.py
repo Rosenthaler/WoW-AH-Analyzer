@@ -180,11 +180,20 @@ def estimate_sales(prev, curr, gap_hours):
     if not prev or gap_hours > 3:
         return sold
     ref = reference_prices(prev)
+    # Sellers cancel and relist to undercut. A vanished auction matched by a new
+    # one for the same item and stack size is most likely that, not a sale.
+    fresh = {}
+    for aid, (key, _unit, qty, _left) in curr.items():
+        if aid not in prev:
+            fresh[(key, qty)] = fresh.get((key, qty), 0) + 1
     for aid, (key, unit, qty, left) in prev.items():
         if unit and key in ref and unit > OUTLIER_SALE * ref[key]:
             continue  # a joke price vanishing is a cancel or expiry, not a sale
         now = curr.get(aid)
         if now is None:
+            if fresh.get((key, qty)):
+                fresh[(key, qty)] -= 1
+                continue
             if left in TIME_LEFT_SOLD or (left == "MEDIUM" and gap_hours <= 1.5):
                 gone = qty
             else:

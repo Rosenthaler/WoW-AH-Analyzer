@@ -197,7 +197,7 @@ def update(api, data_dir, rows, now_ts, log=print):
 
 
 VENDOR_SECONDS = 240
-WHX_VERSION = 2  # 2: also stores crafting recipes
+WHX_VERSION = 3  # 2: also stores crafting recipes, 3: with spell names
 
 
 def _purchase_quantity(api, item_id):

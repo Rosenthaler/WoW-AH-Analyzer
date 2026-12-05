@@ -58,7 +58,7 @@
     <div class="card table-wrap"><table id="t-flips"></table></div>
   </section>
   <section id="panel-crafts" class="panel">
-    <p class="hint">Opskrifter hvor det kan betale sig at købe materialerne og crafte varen i stedet for at købe den. Hvert materiale regnes til det billigste af forhandlerprisen og normalprisen på AH. Salgsværdien er normalprisen efter 5 % AH-gebyr. <b>Fortjeneste/dag</b> tager højde for hvor mange der sælges om dagen. Vælg dine fag nedenfor.</p>
+    <p class="hint">Opskrifter hvor det kan betale sig at købe materialerne og crafte varen i stedet for at købe den. Hvert materiale regnes til det billigste af forhandlerprisen og normalprisen på AH. Salgsværdien er normalprisen efter 5 % AH-gebyr. <b>Fortjeneste/dag</b> tager højde for hvor mange der sælges om dagen, og for opskrifter med cooldown (transmutes, Mooncloth) regnes højst én om dagen. Vælg dine fag nedenfor.</p>
     <div class="card prof-filter" id="prof-filter"></div>
     <div class="card table-wrap"><table id="t-crafts"></table></div>
   </section>
@@ -101,7 +101,7 @@
 
   <div id="tooltip" role="tooltip" hidden></div>
   <div id="itemtip" class="wowtip" role="tooltip" hidden></div>
-  <footer>Data fra Blizzards WoW Forever API. Salg er estimeret ud fra auktioner der forsvinder før tid, så annullerede auktioner tæller også med. Forhandlerdata (hvem der sælger hvad) kommer fra Wowheads Forever-database. Grå varer og varer en forhandler sælger billigere bliver aldrig anbefalet. Ikke tilknyttet Blizzard Entertainment.</footer>
+  <footer>Data fra Blizzards WoW Forever API. Salg er estimeret ud fra auktioner der forsvinder før tid. En auktion der forsvinder samtidig med at en ny af samme vare og stakstørrelse dukker op, regnes som genopsat og ikke som et salg. Forhandlerdata (hvem der sælger hvad) kommer fra Wowheads Forever-database. Grå varer og varer en forhandler sælger billigere bliver aldrig anbefalet. Ikke tilknyttet Blizzard Entertainment.</footer>
 </div>
 <script src="app.js"></script>
 </body>

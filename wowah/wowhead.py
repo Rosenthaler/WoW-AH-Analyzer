@@ -167,8 +167,9 @@ def parse_recipes(text, info):
     taught = {m.get("ti"): m.get("s") for m in info.get("sourcemore") or []
               if isinstance(m, dict) and m.get("t") == 6 and m.get("s") in PROFESSIONS}
     out, names = [], {}
-    for sp in re.finditer(r'<spell id="(\d+)"[^>]*?minCount="(\d+)" maxCount="(\d+)">(.*?)</spell>', text, re.S):
-        spell, lo, hi, body = int(sp.group(1)), int(sp.group(2)), int(sp.group(3)), sp.group(4)
+    for sp in re.finditer(r'<spell id="(\d+)" name="([^"]*)"[^>]*?minCount="(\d+)" maxCount="(\d+)">(.*?)</spell>', text, re.S):
+        spell, spell_name = int(sp.group(1)), sp.group(2)
+        lo, hi, body = int(sp.group(3)), int(sp.group(4)), sp.group(5)
         if spell not in taught:
             continue
         mats = []
@@ -178,7 +179,7 @@ def parse_recipes(text, info):
                 mats.append([int(a["id"]), int(a["count"])])
                 names[a["id"]] = {"name": a.get("name"), "quality": int(a.get("quality") or 1), "icon": a.get("icon")}
         if mats:
-            out.append({"sp": spell, "sk": taught[spell], "n": (lo + hi) / 2, "m": mats})
+            out.append({"sp": spell, "sk": taught[spell], "n": (lo + hi) / 2, "m": mats, "name": spell_name})
     return {"recipes": out, "reagents": names} if out else None
 
 

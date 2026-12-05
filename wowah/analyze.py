@@ -152,6 +152,18 @@ def cheap_quantity(snapshot, key, limit):
     return qty, cost
 
 
+# Crafts with a daily (or longer) cooldown: transmutes and a few classics.
+COOLDOWN_CRAFTS = {"Mooncloth", "Refined Deeprock Salt", "Cured Rugged Hide"}
+TRANSMUTED = {"Arcanite Bar", "Living Essence", "Essence of Earth", "Essence of Water", "Essence of Air",
+              "Essence of Fire", "Essence of Undeath", "Elemental Fire", "Truesilver Bar", "Gold Bar",
+              "Mithril Bar"}
+
+
+def is_cooldown(spell, product, skill):
+    return ((spell or "").startswith("Transmute") or product in COOLDOWN_CRAFTS
+            or (skill == 171 and product in TRANSMUTED))
+
+
 def crafting(items, names, cut):
     """Craft-and-sell profit for every known recipe whose product is on the AH.
 
@@ -188,8 +200,11 @@ def crafting(items, names, cut):
             if profit <= 0:
                 continue
             crafts_per_day = it["sold_per_day"] / rec["n"]
+            cooldown = is_cooldown(rec.get("name"), it.get("name"), rec["sk"])
+            if cooldown:
+                crafts_per_day = min(crafts_per_day, 1)  # at most one a day
             out.append({"key": it["key"], "skill": PROFESSIONS.get(rec["sk"], str(rec["sk"])),
-                        "spell": rec["sp"], "n": rec["n"], "mats": mats,
+                        "spell": rec["sp"], "n": rec["n"], "mats": mats, "cooldown": cooldown,
                         "cost": rint(cost), "value": rint(value), "profit": rint(profit),
                         "roi": round(profit / cost, 2),
                         "profit_day": rint(profit * min(crafts_per_day, 20))})

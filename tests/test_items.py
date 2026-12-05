@@ -68,7 +68,7 @@ class WowheadXml(unittest.TestCase):
                '<reagent id="18335" name="Pristine Black Diamond" quality="3" icon="gem" count="2" /></spell>'
                '</createdBy></item>')
         craft = wowhead.parse_xml(xml)["craft"]
-        self.assertEqual(craft["recipes"], [{"sp": 3276, "sk": 129, "n": 1.0, "m": [[2589, 2]]}])
+        self.assertEqual(craft["recipes"], [{"sp": 3276, "sk": 129, "n": 1.0, "m": [[2589, 2]], "name": "Heavy Linen Bandage"}])
         self.assertEqual(craft["reagents"]["2589"]["name"], "Linen Cloth")
 
 

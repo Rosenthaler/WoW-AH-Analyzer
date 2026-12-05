@@ -73,6 +73,11 @@ class Flatten(unittest.TestCase):
         self.assertIsNone(flat[2][1])
         self.assertEqual(flat[3], ("8", 33, 2, "SHORT"))
 
+    def test_relist_is_not_a_sale(self):
+        prev = {1: ("a", 100, 20, "VERY_LONG"), 2: ("a", 100, 5, "LONG")}
+        curr = {3: ("a", 95, 20, "VERY_LONG")}  # 1 relisted cheaper, 2 sold
+        self.assertEqual(collect.estimate_sales(prev, curr, 1), {"a": [5, 500]})
+
 
 if __name__ == "__main__":
     unittest.main()

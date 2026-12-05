@@ -155,7 +155,7 @@ function renderCrafts(match) {
     (match(c) || (f && c.mats.some(([id]) => matInfo(id).name.toLowerCase().includes(f)))));
   $("#n-crafts").textContent = rows.length || "";
   table($("#t-crafts"), [col.name,
-    { key: "sk", label: "Fag", fmt: (r) => esc(r.skill), sort: (r) => r.skill },
+    { key: "sk", label: "Fag", fmt: (r) => esc(r.skill) + (r.cooldown ? '<br><span class="pill vendor" title="Kan kun craftes cirka én gang om dagen">Cooldown</span>' : ""), sort: (r) => r.skill },
     { key: "m", label: "Materialer", fmt: (r) => matsHtml(r.mats), sort: (r) => r.mats.length },
     { key: "c", label: "Materialepris", fmt: (r) => money(r.cost), sort: (r) => r.cost },
     { key: "v", label: "Salgsværdi", fmt: (r) => money(r.value) + (r.n !== 1 ? ` <span class="muted">(${num(r.n, 1)} stk.)</span>` : ""), sort: (r) => r.value },
