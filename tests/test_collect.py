@@ -48,6 +48,21 @@ class Sales(unittest.TestCase):
         self.assertEqual(collect.estimate_sales({1: ("a", 1, 1, "LONG")}, {}, 5), {})
 
 
+class Outliers(unittest.TestCase):
+    def test_joke_listing_left_out_of_prices(self):
+        flat = {i: ("9", 100, 1, "LONG") for i in range(5)}
+        flat[99] = ("9", 5_000_000, 1, "LONG")  # 500g on a 1s item
+        row = collect.summarize(flat, {}, 0)[0]
+        self.assertEqual(row["median"], 100)
+        self.assertEqual(row["auctions"], 6)
+
+    def test_joke_listing_vanishing_is_not_a_sale(self):
+        prev = {i: ("9", 100, 1, "LONG") for i in range(5)}
+        prev[99] = ("9", 5_000_000, 1, "LONG")
+        curr = {i: ("9", 100, 1, "LONG") for i in range(5)}
+        self.assertEqual(collect.estimate_sales(prev, curr, 1), {})
+
+
 class Flatten(unittest.TestCase):
     def test_units(self):
         flat = collect.flatten(

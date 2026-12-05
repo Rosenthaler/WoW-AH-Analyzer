@@ -156,12 +156,33 @@ def weighted_quantile(pairs, q):
     return pairs[-1][0]
 
 
+# A listing priced this many times above the item's typical listing (the
+# quantity-weighted 25th percentile) is treated as a joke price: it is left
+# out of the price stats, and its disappearance is not counted as a sale.
+OUTLIER_LISTING = 8
+OUTLIER_SALE = 5
+MIN_LISTINGS_FOR_FILTER = 3
+
+
+def reference_prices(flat):
+    """{key: typical listing price} for items with enough listings to judge."""
+    by_item = {}
+    for key, unit, qty, _left in flat.values():
+        if unit:
+            by_item.setdefault(key, []).append((unit, qty))
+    return {key: weighted_quantile(sorted(p), 0.25)
+            for key, p in by_item.items() if len(p) >= MIN_LISTINGS_FOR_FILTER}
+
+
 def estimate_sales(prev, curr, gap_hours):
     """{key: (qty, value)} sold since the previous snapshot."""
     sold = {}
     if not prev or gap_hours > 3:
         return sold
+    ref = reference_prices(prev)
     for aid, (key, unit, qty, left) in prev.items():
+        if unit and key in ref and unit > OUTLIER_SALE * ref[key]:
+            continue  # a joke price vanishing is a cancel or expiry, not a sale
         now = curr.get(aid)
         if now is None:
             if left in TIME_LEFT_SOLD or (left == "MEDIUM" and gap_hours <= 1.5):
@@ -192,6 +213,9 @@ def summarize(flat, sold, ts):
     for key in set(by_item) | set(sold):
         entry = by_item.get(key, {"prices": [], "qty": 0, "auctions": 0})
         prices = sorted(entry["prices"])
+        if len(prices) >= MIN_LISTINGS_FOR_FILTER:
+            ref = weighted_quantile(prices, 0.25)
+            prices = [p for p in prices if p[0] <= OUTLIER_LISTING * ref]
         s = sold.get(key, (0, 0))
         rows.append({
             "ts": ts,

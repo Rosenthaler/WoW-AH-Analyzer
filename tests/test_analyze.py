@@ -39,5 +39,14 @@ class AnalyzeItem(unittest.TestCase):
         self.assertEqual(it["market"], 5_263)
 
 
+    def test_joke_hours_ignored(self):
+        r = rows(24, 100, 90, sold=1, sold_value=100)
+        for x in r[:3]:
+            x.update(p10=5_000_000, sold_value=5_000_000)   # three hours of a 500g joke "sale"
+        it = AnalyzeItem.run_item(self, r)
+        self.assertEqual(it["market"], 100)
+        self.assertLess(it["gold_per_day"], 10_000)
+
+
 if __name__ == "__main__":
     unittest.main()

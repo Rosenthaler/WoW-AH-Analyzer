@@ -15,7 +15,9 @@ MIN_HOURS = 12          # hourly points before an item gets recommendations
 MIN_SOLD_PER_DAY = 1.0  # liquidity floor for buy/sell lists
 TARGET_MARGIN = 0.15
 MIN_SALES_FOR_PRICE = 5
-MIN_VENDOR_ROI = 0.10    # wanted profit on top of the AH cut
+MIN_VENDOR_ROI = 0.10
+OUTLIER_HOUR = 5
+OUTLIER_SALE_HOUR = 3    # wanted profit on top of the AH cut
 MAX_ITEM_FILES = 2000
 TOOLTIP_SHARDS = 64
 
@@ -56,6 +58,13 @@ def analyze_item(key, rows, last_rows_by_item, cfg, tz, days_covered, vendor=Non
     priced = [r for r in rows if r["p10"] is not None]
     if not priced:
         return None
+    # Drop hours where the price was far off the item's usual level (someone
+    # listing a 1s item at 500g, or a lone listing far below everything else).
+    ref = median([r["p10"] for r in priced])
+    priced = [r for r in priced if ref / OUTLIER_HOUR <= r["p10"] <= ref * OUTLIER_HOUR] or priced
+    # Same for sales: an hour whose "sales" averaged a joke price was a cancel.
+    rows = [{**r, "sold": 0, "sold_value": 0} if r["sold"] and r["sold_value"] / r["sold"] > ref * OUTLIER_SALE_HOUR else r
+            for r in rows]
     mins = [r["min"] for r in priced]
     p10s = [r["p10"] for r in priced]
     listed = median(p10s)
@@ -88,6 +97,7 @@ def analyze_item(key, rows, last_rows_by_item, cfg, tz, days_covered, vendor=Non
     cur_qty = current["qty"] if current else 0
     return {
         "key": key,
+        "ref": rint(ref),
         "hours": len(priced),
         "market": rint(market),
         "buy_below": rint(buy_below),
@@ -243,9 +253,14 @@ def build(cfg):
         daily_by_item.setdefault(r["item"], []).append(r)
     for it in items[:MAX_ITEM_FILES]:
         rows = sorted(by_item[it["key"]], key=lambda r: r["ts"])
+        ref = it.pop("ref", None)
+
+        def clip(v, ref=ref):
+            # Leave joke prices out of the charts too.
+            return None if v is None or (ref and not ref / OUTLIER_HOUR <= v <= ref * OUTLIER_HOUR) else v
         series = {
-            "hourly": [[r["ts"], r["min"], r["p10"], r["median"], r["qty"], r["sold"]] for r in rows],
-            "daily": [[r["date"], r["min"], r["p10"], r["median"], r["qty"], r["sold"]]
+            "hourly": [[r["ts"], clip(r["min"]), clip(r["p10"]), clip(r["median"]), r["qty"], r["sold"]] for r in rows],
+            "daily": [[r["date"], clip(r["min"]), clip(r["p10"]), clip(r["median"]), r["qty"], r["sold"]]
                       for r in daily_by_item.get(it["key"], [])],
             "weekday": it["weekday"],
             "hour": it["hour"],
@@ -257,6 +272,7 @@ def build(cfg):
     # weekday/hour profiles live in the per-item files to keep it small.
     shown = items
     for it in items:
+        it.pop("ref", None)
         it.pop("weekday", None)
         it.pop("hour", None)
     summary = {
