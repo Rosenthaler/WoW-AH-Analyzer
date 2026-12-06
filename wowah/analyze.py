@@ -252,57 +252,79 @@ def recipe_levels():
 
 
 def crafting(items, names, cut):
-    """Craft-and-sell profit for every known recipe whose product is on the AH.
+    """Craft-and-sell result for every known recipe.
 
     Each reagent costs the cheaper of its vendor price and its normal AH price.
-    Returns (crafts, reagent info for reagents that aren't AH items).
+    The product is worth its resale price (AH after cut, or what a vendor
+    pays). Returns (profitable crafts for the Crafting list, every recipe
+    including losses for the recipe search, reagent/product info for items
+    that aren't AH items).
     """
     by_id = {}
     for it in items:
         if ":" not in it["key"]:
             by_id[it["id"]] = it
-    out, extra = [], {}
+    good, every, extra = [], [], {}
     levels = recipe_levels()
-    for it in items:
-        if ":" in it["key"] or it.get("quality") == 0 or it["hours"] < MIN_HOURS:
+
+    def info(item_id):
+        meta = names.get(str(item_id), {})
+        return {k: meta.get(k) for k in ("name", "quality", "icon")}
+
+    for pid, pmeta in names.items():
+        recipes = pmeta.get("craft")
+        if not recipes or not pid.isdigit():
             continue
-        for rec in names.get(str(it["id"]), {}).get("craft") or ():
-            mats, cost = [], 0
+        it = by_id.get(int(pid))
+        for rec in recipes:
+            mats, cost, missing = [], 0, []
             for mid, count in rec["m"]:
                 meta = names.get(str(mid), {})
                 vbuy = meta.get("vbuy") if meta.get("whx") and "vqty" in meta else None
                 ah = by_id.get(mid, {}).get("market")
                 options = [(p, src) for p, src in ((vbuy, "vendor"), (ah, "ah")) if p]
+                if mid not in by_id:
+                    extra[str(mid)] = info(mid)
                 if not options:
-                    cost = None
-                    break
+                    mats.append([mid, count, None, None])
+                    missing.append(mid)
+                    continue
                 unit, src = min(options)
                 mats.append([mid, count, rint(unit), src])
                 cost += unit * count
-                if mid not in by_id:
-                    extra[str(mid)] = {k: meta.get(k) for k in ("name", "quality", "icon")}
-            if not cost:
-                continue
-            value = it["resale"] * rec["n"]
-            profit = value - cost
-            if profit <= 0:
-                continue
-            crafts_per_day = it["sold_per_day"] / rec["n"]
-            cooldown = is_cooldown(rec.get("name"), it.get("name"), rec["sk"])
+            if it:
+                value, sells_to = it["resale"] * rec["n"], "ah"
+            elif pmeta.get("vendor"):
+                value, sells_to = pmeta["vendor"] * rec["n"], "vendor"
+            else:
+                value, sells_to = None, None
+            complete = not missing and value is not None and cost > 0
+            profit = value - cost if complete else None
+            cooldown = is_cooldown(rec.get("name"), pmeta.get("name"), rec["sk"])
+            sold_per_day = it["sold_per_day"] if it else 0
+            crafts_per_day = sold_per_day / rec["n"]
             if cooldown:
                 crafts_per_day = min(crafts_per_day, 1)  # at most one a day
-            out.append({"key": it["key"], "skill": PROFESSIONS.get(rec["sk"], str(rec["sk"])),
-                        "spell": rec["sp"], "n": rec["n"], "mats": mats, "cooldown": cooldown,
-                        "learn": levels.get(rec["sp"], (None, ""))[0] or None,
-                        "src": levels.get(rec["sp"], (None, ""))[1],
-                        "cost": rint(cost), "value": rint(value), "profit": rint(profit),
-                        "roi": round(profit / cost, 2),
-                        "profit_day": rint(profit * min(crafts_per_day, 20))})
-    out.sort(key=lambda c: -c["profit_day"])
-    out = out[:MAX_CRAFTS]
-    used = {str(m[0]) for c in out for m in c["mats"]}
-    return out, {k: v for k, v in extra.items() if k in used}
-
+            entry = {"key": pid, "skill": PROFESSIONS.get(rec["sk"], str(rec["sk"])),
+                     "spell": rec["sp"], "n": rec["n"], "mats": mats, "cooldown": cooldown,
+                     "learn": levels.get(rec["sp"], (None, ""))[0] or None,
+                     "src": levels.get(rec["sp"], (None, ""))[1],
+                     "cost": rint(cost) if not missing else None, "value": rint(value),
+                     "sells_to": sells_to, "missing": missing,
+                     "profit": rint(profit), "roi": round(profit / cost, 2) if complete else None,
+                     "profit_day": rint(profit * min(crafts_per_day, 20)) if complete else None}
+            if not it:
+                extra[pid] = info(pid)
+            every.append(entry)
+            if (it and complete and profit > 0 and it.get("quality") != 0
+                    and it["hours"] >= MIN_HOURS):
+                good.append(entry)
+    good.sort(key=lambda c: -c["profit_day"])
+    good = good[:MAX_CRAFTS]
+    every.sort(key=lambda c: (c["skill"], c["learn"] or 0))
+    used = {str(m[0]) for c in good for m in c["mats"]}
+    return good, every, {k: v for k, v in extra.items() if k in used and v.get("name")}, \
+        {k: v for k, v in extra.items() if v.get("name")}
 
 
 def build(cfg):
@@ -413,7 +435,7 @@ def build(cfg):
         if spread > 0 and it["sell_above"] * (1 - cut) > vendor:
             flips.append({"key": it["key"], "spread": rint(spread), "best_hour": it.get("best_hour"),
                           "score": rint(spread * min(it["sold_per_day"], 20))})
-    crafts, reagents = crafting(items, names, cut)
+    crafts, all_recipes, reagents, recipe_items = crafting(items, names, cut)
     deals.sort(key=lambda d: -d["profit_total"])
     sells.sort(key=lambda d: -d["premium"])
     flips.sort(key=lambda d: -d["score"])
@@ -497,6 +519,9 @@ def build(cfg):
         "market_pattern": market_pattern,
     }
     storage.write_json(os.path.join(out_dir, "summary.json"), summary, compact=True)
+    # Every recipe, losses included, for the recipe search (loaded on demand).
+    storage.write_json(os.path.join(out_dir, "recipes.json"),
+                       {"recipes": all_recipes, "items": recipe_items}, compact=True)
     # Tooltips are split into shards (by item id) that the page loads on hover.
     shards = [{} for _ in range(TOOLTIP_SHARDS)]
     for it in shown:

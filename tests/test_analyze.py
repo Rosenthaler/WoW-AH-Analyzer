@@ -83,7 +83,7 @@ class Crafting(unittest.TestCase):
         ]
         names = {"2581": {"craft": [{"sp": 3276, "sk": 129, "n": 1, "m": [[2589, 2], [3371, 1]]}]},
                  "3371": {"name": "Empty Vial", "whx": 1, "vqty": 1, "vbuy": 4}}
-        crafts, reagents = analyze.crafting(items, names, 0.05)
+        crafts, every, reagents, _ = analyze.crafting(items, names, 0.05)
         self.assertEqual(len(crafts), 1)
         c = crafts[0]
         self.assertEqual(c["cost"], 44)
@@ -95,7 +95,20 @@ class Crafting(unittest.TestCase):
     def test_unknown_reagent_price_skips_recipe(self):
         items = [{"key": "1", "id": 1, "quality": 1, "hours": 24, "resale": 100, "sold_per_day": 1, "market": 100}]
         names = {"1": {"craft": [{"sp": 9, "sk": 197, "n": 1, "m": [[2, 1]]}]}}
-        self.assertEqual(analyze.crafting(items, names, 0.05)[0], [])
+        crafts, every, _, _ = analyze.crafting(items, names, 0.05)
+        self.assertEqual(crafts, [])
+        self.assertEqual(every[0]["missing"], [2])
+        self.assertIsNone(every[0]["profit"])
+
+    def test_losing_recipe_is_searchable(self):
+        items = [
+            {"key": "1", "id": 1, "quality": 1, "hours": 24, "resale": 10, "sold_per_day": 1, "market": 11},
+            {"key": "2", "id": 2, "quality": 1, "hours": 24, "resale": 50, "sold_per_day": 1, "market": 50},
+        ]
+        names = {"1": {"name": "Thing", "craft": [{"sp": 9, "sk": 197, "n": 1, "m": [[2, 1]]}]}}
+        crafts, every, _, _ = analyze.crafting(items, names, 0.05)
+        self.assertEqual(crafts, [])
+        self.assertEqual(every[0]["profit"], -40)
 
 
 if __name__ == "__main__":

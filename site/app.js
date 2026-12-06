@@ -78,13 +78,14 @@ function bestText(b, labels, prefix = "") {
 }
 const HOUR_LABELS = HOURS.map((h) => `${h}`);
 // Name/icon for a reagent: an AH item, or one only a vendor sells.
+let RECIPES = null;   // every recipe, losses included (loaded on first search)
 function matInfo(id) {
-  return ITEMS[String(id)] || { id, ...(SUMMARY.reagents?.[id] || { name: `Item ${id}` }) };
+  return ITEMS[String(id)] || { id, ...(SUMMARY.reagents?.[id] || RECIPES?.items?.[id] || { name: `Item ${id}` }) };
 }
 function matsHtml(mats) {
   return `<span class="mats">${mats.map(([id, n, unit, src]) => {
     const m = matInfo(id);
-    const title = `${money(unit, false)} pr. stk. hos ${src === "vendor" ? "forhandler" : "AH"}`;
+    const title = unit == null ? "Ingen pris: hverken på AH eller hos en forhandler" : `${money(unit, false)} pr. stk. hos ${src === "vendor" ? "forhandler" : "AH"}`;
     return `<span class="mat"${ITEMS[String(id)] ? ` data-tip="${id}"` : ` title="${esc(title)}"`}>${iconHtml(m)}<span class="n">${n}×</span><span class="q${m.quality ?? 1}">${esc(m.name)}</span>${src === "vendor" ? ' <span class="pill vendor">F</span>' : ""}</span>`;
   }).join("")}</span>`;
 }
@@ -172,6 +173,40 @@ function renderCrafts(match) {
     col.sold, col.supply,
     { key: "pd", label: "Fortjeneste/dag", fmt: (r) => money(r.profit_day), sort: (r) => r.profit_day }],
     rows, SUMMARY.crafts?.length ? "Ingen rentable opskrifter for de valgte fag." : "Opskrifterne hentes stadig fra Wowhead. Kig igen om en time eller to.", "pd");
+}
+
+// ---------- recipe search (every recipe, profit or loss) ----------
+let recipeLoad = null;
+function loadRecipes() {
+  if (!recipeLoad) recipeLoad = fetch(`data/recipes.json`).then((r) => r.json()).then((d) => { RECIPES = d; }).catch(() => { RECIPES = { recipes: [], items: {} }; });
+  return recipeLoad;
+}
+const signedMoney = (c) => c == null ? '<span class="muted">–</span>' : c < 0 ? `<span class="loss">−${money(-c)}</span>` : `<span class="good">${money(c)}</span>`;
+function productCell(r) {
+  if (ITEMS[r.key]) return nameCell(ITEMS[r.key]);
+  const m = matInfo(r.key);
+  return `<span class="item">${iconHtml(m)}<span class="iname q${m.quality ?? 1}">${esc(m.name)}</span></span>`;
+}
+async function renderRecipeSearch() {
+  const q = $("#recipe-q").value.trim().toLowerCase();
+  $("#recipe-wrap").hidden = q.length < 2;
+  if (q.length < 2) return;
+  await loadRecipes();
+  if ($("#recipe-q").value.trim().toLowerCase() !== q) return;  // typed on meanwhile
+  const rows = RECIPES.recipes.filter((c) => matInfo(c.key).name.toLowerCase().includes(q)
+    || c.mats.some(([id]) => matInfo(id).name.toLowerCase().includes(q)));
+  const why = (r) => r.missing?.length ? `Mangler pris på ${r.missing.map((id) => esc(matInfo(id).name)).join(", ")}`
+    : r.value == null ? "Varen er ikke på AH og kan ikke sælges til forhandler" : "";
+  table($("#t-recipes"), [
+    { key: "name", label: "Vare", fmt: productCell, sort: (r) => matInfo(r.key).name },
+    { key: "lv", label: "Fag og niveau", fmt: (r) => `<b>${esc(r.skill)}${r.learn ? ` ${r.learn}` : ""}</b>${r.src ? `<br><span class="muted">${esc(srcText(r.src))}</span>` : ""}${r.cooldown ? '<br><span class="pill vendor">Cooldown</span>' : ""}`, sort: (r) => r.learn ?? 0 },
+    { key: "m", label: "Materialer", fmt: (r) => matsHtml(r.mats), sort: (r) => r.mats.length },
+    { key: "c", label: "Materialepris", fmt: (r) => money(r.cost), sort: (r) => r.cost ?? 0 },
+    { key: "v", label: "Salgsværdi", fmt: (r) => r.value == null ? '<span class="muted">–</span>' : money(r.value) + (r.sells_to === "vendor" ? " " + sellTo("vendor") : "") + (r.n !== 1 ? ` <span class="muted">(${num(r.n, 1)} stk.)</span>` : ""), sort: (r) => r.value ?? 0 },
+    { key: "p", label: "Fortjeneste / tab pr. craft", fmt: (r) => r.profit == null ? `<span class="muted">${why(r)}</span>` : signedMoney(r.profit), sort: (r) => r.profit ?? -1e12 },
+    { key: "r", label: "Afkast", fmt: (r) => r.roi == null ? "–" : `<span class="pill ${r.roi >= 0 ? "good" : "loss"}">${pct(r.roi)}</span>`, sort: (r) => r.roi ?? -1e9 },
+    { key: "sold", label: "Salg/dag", fmt: (r) => ITEMS[r.key] ? num(ITEMS[r.key].sold_per_day, 1) : '<span class="muted">ikke på AH</span>', sort: (r) => ITEMS[r.key]?.sold_per_day ?? -1 },
+  ], rows, RECIPES.recipes.length ? "Ingen opskrift matcher søgningen." : "Opskrifterne er ikke hentet endnu.", "p");
 }
 
 // ---------- chart tooltip ----------
@@ -517,6 +552,7 @@ async function boot() {
   $("#cls-filter").innerHTML += classes.map((c) => `<option>${esc(c)}</option>`).join("");
   renderKpis();
   renderProfFilter();
+  $("#recipe-q").addEventListener("input", renderRecipeSearch);
   renderTables();
   try {
     const saved = JSON.parse(localStorage.getItem("plan") || "{}");

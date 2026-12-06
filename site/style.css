@@ -188,3 +188,10 @@ td:first-child { white-space: normal; min-width: 220px; }
 .when { white-space: nowrap; font-size: 13px; }
 #d-crafts h3 { font-size: 14px; margin: 18px 0 8px; color: var(--text-secondary); font-weight: 600; }
 #prof-level { width: 70px; padding: 4px 6px; }
+.recipe-search { padding: 14px 16px; margin-bottom: 14px; display: flex; flex-direction: column; gap: 8px; }
+.recipe-search label { font-size: 14px; }
+.recipe-search .muted { font-size: 13px; margin-left: 6px; }
+.recipe-search input { font-size: 15px; padding: 9px 12px; max-width: 520px; }
+#recipe-wrap { margin-bottom: 14px; }
+.pill.loss { background: rgba(235,98,99,.14); color: var(--critical); }
+td.loss, .loss { color: var(--critical); }
