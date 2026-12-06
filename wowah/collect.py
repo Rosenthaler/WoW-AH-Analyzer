@@ -160,18 +160,55 @@ def weighted_quantile(pairs, q):
 # quantity-weighted 25th percentile) is treated as a joke price: it is left
 # out of the price stats, and its disappearance is not counted as a sale.
 OUTLIER_LISTING = 8
-OUTLIER_SALE = 5
+OUTLIER_SALE = 3          # a vanished auction above 3x market value was not bought
+CHEAPEST_SLACK = 1.05     # buyers take the cheapest first: see estimate_sales
+SALES_VERSION = 2
+
+
+def market_value(prices):
+    """TSM-style market value from sorted [(unit, qty)].
+
+    Take the cheapest 15 % of the quantity, then up to 30 % unless the price
+    jumps more than 20 % from one listing to the next. Of those, drop prices
+    more than 1.5 standard deviations from the mean and average the rest.
+    """
+    if not prices:
+        return None
+    total = sum(n for _, n in prices)
+    picked, run, last = [], 0, None
+    for unit, n in prices:
+        if run >= 0.15 * total and (run >= 0.30 * total or (last and unit > last * 1.2)):
+            break
+        picked.append((unit, n))
+        run += n
+        last = unit
+    qty = sum(n for _, n in picked)
+    mean = sum(u * n for u, n in picked) / qty
+    sd = (sum(n * (u - mean) ** 2 for u, n in picked) / qty) ** 0.5
+    kept = [(u, n) for u, n in picked if abs(u - mean) <= 1.5 * sd] or picked
+    return round(sum(u * n for u, n in kept) / sum(n for _, n in kept))
 MIN_LISTINGS_FOR_FILTER = 3
 
 
-def reference_prices(flat):
-    """{key: typical listing price} for items with enough listings to judge."""
+def _listings(flat):
     by_item = {}
     for key, unit, qty, _left in flat.values():
         if unit:
             by_item.setdefault(key, []).append((unit, qty))
-    return {key: weighted_quantile(sorted(p), 0.25)
-            for key, p in by_item.items() if len(p) >= MIN_LISTINGS_FOR_FILTER}
+    return {key: sorted(p) for key, p in by_item.items()}
+
+
+def clean_listings(prices):
+    """Drop joke listings (far above the quantity-weighted 25th percentile)."""
+    if len(prices) >= MIN_LISTINGS_FOR_FILTER:
+        ref = weighted_quantile(prices, 0.25)
+        prices = [p for p in prices if p[0] <= OUTLIER_LISTING * ref]
+    return prices
+
+
+def reference_prices(flat):
+    """{key: market value} for every listed item, joke listings left out."""
+    return {key: market_value(clean_listings(p)) for key, p in _listings(flat).items()}
 
 
 def estimate_sales(prev, curr, gap_hours):
@@ -180,6 +217,9 @@ def estimate_sales(prev, curr, gap_hours):
     if not prev or gap_hours > 3:
         return sold
     ref = reference_prices(prev)
+    # Buyers take the cheapest auctions. An auction that vanished while a
+    # cheaper one is still up was most likely cancelled (undercut), not bought.
+    cheapest = {key: p[0][0] for key, p in _listings(curr).items()}
     # Sellers cancel and relist to undercut. A vanished auction matched by a new
     # one for the same item and stack size is most likely that, not a sale.
     fresh = {}
@@ -187,12 +227,14 @@ def estimate_sales(prev, curr, gap_hours):
         if aid not in prev:
             fresh[(key, qty)] = fresh.get((key, qty), 0) + 1
     for aid, (key, unit, qty, left) in prev.items():
-        if unit and key in ref and unit > OUTLIER_SALE * ref[key]:
+        if unit and ref.get(key) and unit > OUTLIER_SALE * ref[key]:
             continue  # a joke price vanishing is a cancel or expiry, not a sale
         now = curr.get(aid)
         if now is None:
             if fresh.get((key, qty)):
                 fresh[(key, qty)] -= 1
+                continue
+            if unit and key in cheapest and unit > cheapest[key] * CHEAPEST_SLACK:
                 continue
             if left in TIME_LEFT_SOLD or (left == "MEDIUM" and gap_hours <= 1.5):
                 gone = qty
@@ -221,10 +263,7 @@ def summarize(flat, sold, ts):
     rows = []
     for key in set(by_item) | set(sold):
         entry = by_item.get(key, {"prices": [], "qty": 0, "auctions": 0})
-        prices = sorted(entry["prices"])
-        if len(prices) >= MIN_LISTINGS_FOR_FILTER:
-            ref = weighted_quantile(prices, 0.25)
-            prices = [p for p in prices if p[0] <= OUTLIER_LISTING * ref]
+        prices = clean_listings(sorted(entry["prices"]))
         s = sold.get(key, (0, 0))
         rows.append({
             "ts": ts,
@@ -236,6 +275,8 @@ def summarize(flat, sold, ts):
             "auctions": entry["auctions"],
             "sold": s[0],
             "sold_value": s[1],
+            "mv": market_value(prices),
+            "sv": SALES_VERSION,
         })
     return sorted(rows, key=lambda r: r["item"])
 

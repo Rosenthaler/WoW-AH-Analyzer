@@ -10,7 +10,7 @@ from wowah.config import Config  # noqa: E402
 
 def rows(n, p10, mn, sold=0, sold_value=0, qty=1):
     return [{"ts": 1_800_000_000 + i * 3600, "item": "1", "min": mn, "p10": p10, "median": p10,
-             "qty": qty, "auctions": 1, "sold": sold, "sold_value": sold_value} for i in range(n)]
+             "qty": qty, "auctions": 1, "sold": sold, "sold_value": sold_value, "sv": 2} for i in range(n)]
 
 
 class AnalyzeItem(unittest.TestCase):
@@ -46,6 +46,26 @@ class AnalyzeItem(unittest.TestCase):
         it = AnalyzeItem.run_item(self, r)
         self.assertEqual(it["market"], 100)
         self.assertLess(it["gold_per_day"], 10_000)
+
+    def test_old_sales_are_ignored(self):
+        r = rows(24, 100, 90, sold=50, sold_value=5000)
+        for x in r:
+            x.pop("sv")
+        self.assertEqual(self.run_item(r)["sold_per_day"], 0)
+
+    def test_band_follows_the_item(self):
+        # A steady item: a 3x hour is an outlier. Normal hours stay.
+        r = rows(48, 100, 90)
+        r[10]["p10"] = 300
+        it = self.run_item(r)
+        self.assertEqual(it["market"], 100)
+        self.assertEqual(it["band"], 1.5)
+
+    def test_market_value_preferred_over_p10(self):
+        r = rows(24, 100, 90)
+        for x in r:
+            x["mv"] = 120
+        self.assertEqual(self.run_item(r)["market"], 120)
 
 
 class Crafting(unittest.TestCase):

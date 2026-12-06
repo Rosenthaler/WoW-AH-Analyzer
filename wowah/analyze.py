@@ -2,6 +2,7 @@
 
 Run: python -m wowah.analyze
 """
+import math
 import os
 import shutil
 import sys
@@ -10,6 +11,7 @@ from zoneinfo import ZoneInfo
 
 from . import addon_export, storage
 from .config import Config
+from .collect import SALES_VERSION
 from .wowhead import PROFESSIONS
 
 MIN_HOURS = 12          # hourly points before an item gets recommendations
@@ -17,8 +19,10 @@ MIN_SOLD_PER_DAY = 1.0  # liquidity floor for buy/sell lists
 TARGET_MARGIN = 0.15
 MIN_SALES_FOR_PRICE = 5
 MIN_VENDOR_ROI = 0.10
-OUTLIER_HOUR = 5
-OUTLIER_SALE_HOUR = 3    # wanted profit on top of the AH cut
+BAND_MIN = 1.5           # an item may always move +-50 % without being an outlier
+BAND_MAX = 5
+BAND_K = 4               # band = 4 robust standard deviations
+SELL_MAX = 2.0           # "sell now" only when the cheapest is at most 2x normal
 MAX_ITEM_FILES = 2000
 MIN_TIME_GAIN = 0.05     # best day/hour only shown when it is at least 5 % dearer
 MAX_DAYS_TO_SELL = 7     # skip buys that would sit on the AH longer than this
@@ -51,11 +55,11 @@ def profile(rows, tz, market, bucket, counts=None):
     `counts`, if given, is filled with the number of samples per bucket."""
     groups = {}
     for r in rows:
-        if r["p10"] is None or not market:
+        if price_of(r) is None or not market:
             continue
         local = datetime.fromtimestamp(r["ts"], tz=timezone.utc).astimezone(tz)
         k = local.weekday() if bucket == "weekday" else local.hour
-        groups.setdefault(k, []).append(r["p10"] / market)
+        groups.setdefault(k, []).append(price_of(r) / market)
     size = 7 if bucket == "weekday" else 24
     if counts is not None:
         counts.extend(len(groups.get(i, ())) for i in range(size))
@@ -74,31 +78,64 @@ def best_times(values, counts, min_samples, min_buckets):
     return {"buy": lo[1], "sell": hi[1], "gain": round(gain, 3)}
 
 
-def analyze_item(key, rows, last_rows_by_item, cfg, tz, days_covered, vendor=None, vendor_buy=None):
+def price_of(r):
+    """The hour's market value; older rows only have the 10th percentile."""
+    return r.get("mv") if r.get("mv") is not None else r.get("p10")
+
+
+def band_width(values, ref):
+    """How far from its usual price this item normally moves (a factor).
+
+    Uses the median absolute deviation of log prices, so a few wild hours
+    don't widen the band. Between BAND_MIN and BAND_MAX.
+    """
+    if not ref:
+        return BAND_MAX
+    devs = [abs(math.log(v / ref)) for v in values if v and v > 0]
+    mad = median(devs) or 0
+    return min(BAND_MAX, max(BAND_MIN, math.exp(BAND_K * 1.4826 * mad)))
+
+
+def weighted_median(pairs):
+    pairs = sorted(pairs)
+    total = sum(w for _, w in pairs)
+    run = 0
+    for v, w in pairs:
+        run += w
+        if run >= total / 2:
+            return v
+    return None
+
+
+def analyze_item(key, rows, last_rows_by_item, cfg, tz, sales_days, vendor=None, vendor_buy=None):
     rows = sorted(rows, key=lambda r: r["ts"])
-    priced = [r for r in rows if r["p10"] is not None]
+    priced = [r for r in rows if price_of(r) is not None]
     if not priced:
         return None
-    # Drop hours where the price was far off the item's usual level (someone
-    # listing a 1s item at 500g, or a lone listing far below everything else).
-    ref = median([r["p10"] for r in priced])
-    priced = [r for r in priced if ref / OUTLIER_HOUR <= r["p10"] <= ref * OUTLIER_HOUR] or priced
-    # Same for sales: an hour whose "sales" averaged a joke price was a cancel.
-    rows = [{**r, "sold": 0, "sold_value": 0} if r["sold"] and r["sold_value"] / r["sold"] > ref * OUTLIER_SALE_HOUR else r
-            for r in rows]
+    # Each item gets its own band of normal movement, learned from its history.
+    # Hours outside it (someone listing a 1s item at 500g) are left out.
+    ref = median([price_of(r) for r in priced])
+    width = band_width([price_of(r) for r in priced], ref)
+    priced = [r for r in priced if ref / width <= price_of(r) <= ref * width] or priced
+    # Sales: only rows from the current estimate (relists and undercut cancels
+    # not counted), and not hours whose sales averaged a price above the band.
+    sales = [r for r in rows if (r.get("sv") or 0) >= SALES_VERSION and r["sold"]
+             and r["sold_value"] / r["sold"] <= ref * width]
     mins = [r["min"] for r in priced]
-    p10s = [r["p10"] for r in priced]
-    listed = median(p10s)
+    prices = [price_of(r) for r in priced]
+    listed = median(prices)
     q25_min = quantile(mins, 0.25)
-    q75_p10 = quantile(p10s, 0.75)
-    iqr = (quantile(p10s, 0.75) or 0) - (quantile(p10s, 0.25) or 0)
-    sold = sum(r["sold"] or 0 for r in rows)
-    sold_value = sum(r["sold_value"] or 0 for r in rows)
-    sold_per_day = sold / days_covered if days_covered else 0
+    q75_price = quantile(prices, 0.75)
+    iqr = (quantile(prices, 0.75) or 0) - (quantile(prices, 0.25) or 0)
+    sold = sum(r["sold"] for r in sales)
+    sold_value = sum(r["sold_value"] for r in sales)
+    sold_per_day = sold / sales_days if sales_days else 0
     # Normal price: what it sells for, not what it is listed for. Items that
     # sit unsold at silly prices (grey boots at 172g) would otherwise look
-    # like huge bargains. Use the average sale price when there are sales.
-    market = min(listed, sold_value / sold) if sold >= MIN_SALES_FOR_PRICE else listed
+    # like huge bargains. Use the median sale price when there are sales.
+    sale_prices = [(r["sold_value"] / r["sold"], r["sold"]) for r in sales]
+    sale_median = weighted_median(sale_prices) if sold >= MIN_SALES_FOR_PRICE else None
+    market = min(listed, sale_median) if sale_median else listed
     if vendor_buy:
         # A vendor sells it: nobody pays more than that on the AH.
         market = min(market, vendor_buy)
@@ -109,7 +146,18 @@ def analyze_item(key, rows, last_rows_by_item, cfg, tz, days_covered, vendor=Non
     buy_below = min(q25_min, resale / (1 + TARGET_MARGIN))
     if vendor and buy_below < vendor:
         buy_below = max(buy_below, min(q25_min, vendor - 1))
-    sell_above = max(market, min(q75_p10, market * 1.5))
+    # Sell target: what the dearer sales actually fetched, not what is listed.
+    if sale_median:
+        top = sorted(sale_prices)
+        run, q75_sale = 0, top[-1][0]
+        for v, w in top:
+            run += w
+            if run >= 0.75 * sold:
+                q75_sale = v
+                break
+        sell_above = max(market, min(q75_sale, market * 1.5))
+    else:
+        sell_above = max(market, min(q75_price, market * 1.5))
     if vendor_buy:
         sell_above = min(sell_above, vendor_buy)
     reliable = sold_per_day >= MIN_SOLD_PER_DAY
@@ -122,13 +170,15 @@ def analyze_item(key, rows, last_rows_by_item, cfg, tz, days_covered, vendor=Non
     return {
         "key": key,
         "ref": rint(ref),
+        "band": round(width, 2),
+        "sales": sold,
         "hours": len(priced),
         "market": rint(market),
         "buy_below": rint(buy_below),
         "sell_above": rint(sell_above),
         "volatility": round(iqr / market, 3) if market else None,
         "sold_per_day": round(sold_per_day, 2),
-        "gold_per_day": rint(sold_value / days_covered) if days_covered else 0,
+        "gold_per_day": rint(sold_value / sales_days) if sales_days else 0,
         "avg_qty": rint(sum(r["qty"] for r in rows) / len(rows)),
         "cur_min": cur_min,
         "cur_qty": cur_qty,
@@ -250,7 +300,8 @@ def build(cfg):
         by_item.setdefault(r["item"], []).append(r)
     stamps = sorted({r["ts"] for r in hourly})
     last_ts = stamps[-1] if stamps else None
-    days_covered = max(len(stamps), 1) / 24
+    sale_stamps = {r["ts"] for r in hourly if (r.get("sv") or 0) >= SALES_VERSION}
+    sales_days = len(sale_stamps) / 24
     last_rows = {r["item"]: r for r in hourly if r["ts"] == last_ts}
 
     items = []
@@ -259,7 +310,7 @@ def build(cfg):
         meta = names.get(base, {})
         # Only Wowhead's check ("whx") says whether a vendor really sells the item.
         vendor_buy = meta.get("vbuy") if meta.get("whx") and "vqty" in meta else None
-        info = analyze_item(key, rows, last_rows, cfg, tz, days_covered, meta.get("vendor"), vendor_buy)
+        info = analyze_item(key, rows, last_rows, cfg, tz, sales_days, meta.get("vendor"), vendor_buy)
         if not info:
             continue
         info["id"] = int(base)
@@ -328,7 +379,10 @@ def build(cfg):
                               "roi": round(profit_unit / avg_cost, 2) if avg_cost else None})
         if not liquid:
             continue
-        if cur is not None and cur >= it["sell_above"] and cur * (1 - cut) > vendor:
+        # Sell now: the cheapest listing is above what sales usually fetch, but
+        # not so far above that nobody would pay it (a lone 100x listing).
+        if (cur is not None and it["sales"] >= MIN_SALES_FOR_PRICE and it["sell_above"] <= cur <= market * SELL_MAX
+                and cur * (1 - cut) > vendor):
             sells.append({"key": it["key"], "premium": round(cur / market - 1, 3)})
         spread = it["sell_above"] * (1 - cut) - it["buy_below"]
         if spread > 0 and it["sell_above"] * (1 - cut) > vendor:
@@ -345,12 +399,13 @@ def build(cfg):
     markets = {it["key"]: it["market"] for it in items if it["sold_per_day"] >= MIN_SOLD_PER_DAY}
     for r in hourly:
         local = datetime.fromtimestamp(r["ts"], tz=timezone.utc).astimezone(tz)
-        sold_by["weekday"][local.weekday()] += r["sold_value"] or 0
-        sold_by["hour"][local.hour] += r["sold_value"] or 0
+        if (r.get("sv") or 0) >= SALES_VERSION:
+            sold_by["weekday"][local.weekday()] += r["sold_value"] or 0
+            sold_by["hour"][local.hour] += r["sold_value"] or 0
         m = markets.get(r["item"])
-        if m and r["p10"]:
-            rel.setdefault(("w", local.weekday()), []).append(r["p10"] / m)
-            rel.setdefault(("h", local.hour), []).append(r["p10"] / m)
+        if m and price_of(r):
+            rel.setdefault(("w", local.weekday()), []).append(price_of(r) / m)
+            rel.setdefault(("h", local.hour), []).append(price_of(r) / m)
     market_pattern = {
         "weekday_price": [round(median(rel[("w", i)]), 3) if ("w", i) in rel else None for i in range(7)],
         "hour_price": [round(median(rel[("h", i)]), 3) if ("h", i) in rel else None for i in range(24)],
@@ -371,13 +426,15 @@ def build(cfg):
     for it in items[:MAX_ITEM_FILES]:
         rows = sorted(by_item[it["key"]], key=lambda r: r["ts"])
         ref = it.pop("ref", None)
+        width = it.pop("band", None) or BAND_MAX
 
-        def clip(v, ref=ref):
+        def clip(v, ref=ref, width=width):
             # Leave joke prices out of the charts too.
-            return None if v is None or (ref and not ref / OUTLIER_HOUR <= v <= ref * OUTLIER_HOUR) else v
+            return None if v is None or (ref and not ref / width <= v <= ref * width) else v
         series = {
-            "hourly": [[r["ts"], clip(r["min"]), clip(r["p10"]), clip(r["median"]), r["qty"], r["sold"]] for r in rows],
-            "daily": [[r["date"], clip(r["min"]), clip(r["p10"]), clip(r["median"]), r["qty"], r["sold"]]
+            "hourly": [[r["ts"], clip(r["min"]), clip(price_of(r)), clip(r["median"]), r["qty"],
+                        r["sold"] if (r.get("sv") or 0) >= SALES_VERSION else None] for r in rows],
+            "daily": [[r["date"], clip(r["min"]), clip(price_of(r)), clip(r["median"]), r["qty"], r["sold"]]
                       for r in daily_by_item.get(it["key"], [])],
             "weekday": it["weekday"],
             "hour": it["hour"],
@@ -390,12 +447,14 @@ def build(cfg):
     shown = items
     for it in items:
         it.pop("ref", None)
+        it.pop("band", None)
         it.pop("weekday", None)
         it.pop("hour", None)
     summary = {
         "generated": storage.iso(now_ts),
         "last_snapshot": storage.iso(last_ts) if last_ts else None,
         "hours_of_data": len(stamps),
+        "sales_hours": len(sale_stamps),
         "first_snapshot": storage.iso(stamps[0]) if stamps else None,
         "house": state.get("house_name") or state.get("house_id"),
         "ruleset": state.get("ruleset_name"),

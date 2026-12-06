@@ -50,7 +50,7 @@
     <div class="card table-wrap"><table id="t-plan"></table></div>
   </section>
   <section id="panel-sells" class="panel">
-    <p class="hint">Den billigste auktion ligger over <b>sælg over</b>-prisen. Har du varen på lager, er det et godt tidspunkt at sætte den op.</p>
+    <p class="hint">Den billigste auktion ligger over <b>sælg over</b>-prisen, som bygger på hvad varen faktisk er solgt for. Varer hvor den billigste ligger mere end dobbelt over normalprisen er ikke med, for til den pris køber ingen. Har du varen på lager, er det et godt tidspunkt at sætte den op.</p>
     <div class="card table-wrap"><table id="t-sells"></table></div>
   </section>
   <section id="panel-flips" class="panel">
@@ -101,7 +101,7 @@
 
   <div id="tooltip" role="tooltip" hidden></div>
   <div id="itemtip" class="wowtip" role="tooltip" hidden></div>
-  <footer>Data fra Blizzards WoW Forever API. Salg er estimeret ud fra auktioner der forsvinder før tid. En auktion der forsvinder samtidig med at en ny af samme vare og stakstørrelse dukker op, regnes som genopsat og ikke som et salg. Forhandlerdata (hvem der sælger hvad) kommer fra Wowheads Forever-database. Grå varer og varer en forhandler sælger billigere bliver aldrig anbefalet. Ikke tilknyttet Blizzard Entertainment.</footer>
+  <footer>Data fra Blizzards WoW Forever API. Markedsværdien er gennemsnittet af de billigste 15-30 % af det udbudte, stoppet ved første store prisspring. Salg er estimeret ud fra auktioner der forsvinder før tid. Kun de billigste auktioner tæller som solgt: forsvinder en auktion mens en billigere stadig ligger der, eller dukker en ny op med samme stakstørrelse, regnes den som annulleret eller genopsat. Forhandlerdata (hvem der sælger hvad) kommer fra Wowheads Forever-database. Grå varer og varer en forhandler sælger billigere bliver aldrig anbefalet. Ikke tilknyttet Blizzard Entertainment.</footer>
 </div>
 <script src="app.js"></script>
 </body>

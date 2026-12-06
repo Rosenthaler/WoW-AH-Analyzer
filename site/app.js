@@ -224,7 +224,7 @@ function itemTipHtml(it, series) {
     ${it.best_hour ? `<div class="kv"><span>Tid på døgnet</span><b class="when">${bestText(it.best_hour, HOUR_LABELS, "kl. ")}</b></div>` : ""}
     ${it.best_day ? `<div class="kv"><span>Ugedag</span><b class="when">${bestText(it.best_day, WEEKDAYS)}</b></div>` : ""}
     ${vbuy}${it.vendor_buy ? '<div class="warn">Kan købes hos en forhandler, så den bliver ikke anbefalet over den pris.</div>' : ""}${it.quality === 0 ? '<div class="warn">Grå vare: bliver aldrig anbefalet.</div>' : ""}
-    ${series === undefined ? '<div class="loading">Henter prisgraf …</div>' : hourly.length > 1 ? `<div class="spark">${sparkline(hourly)}</div><div class="loading">Markedspris, seneste ${Math.round(hourly.length / 24) || 1} dage</div>` : ""}`;
+    ${series === undefined ? '<div class="loading">Henter prisgraf …</div>' : hourly.length > 1 ? `<div class="spark">${sparkline(hourly)}</div><div class="loading">Markedsværdi, seneste ${Math.round(hourly.length / 24) || 1} dage</div>` : ""}`;
 }
 function showItemTip(key, evt) {
   const it = ITEMS[key];
@@ -468,7 +468,7 @@ function drawDetail() {
     : new Date(x * 1000).toLocaleDateString("da-DK", { day: "numeric", month: "short" });
   lineChart($("#c-price"), [
     { name: "Billigste", color: "var(--series-1)", pts: rows.map((r) => [xOf(r), r[1]]) },
-    { name: "Markedspris (10 % billigste)", color: "var(--series-2)", pts: rows.map((r) => [xOf(r), r[2]]) },
+    { name: "Markedsværdi (billigste 15-30 %)", color: "var(--series-2)", pts: rows.map((r) => [xOf(r), r[2]]) },
   ], [
     { name: "Køb under", color: "var(--good)", value: it.buy_below },
     { name: "Sælg over", color: "var(--critical)", value: it.sell_above },

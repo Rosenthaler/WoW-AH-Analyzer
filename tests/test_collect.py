@@ -74,9 +74,18 @@ class Flatten(unittest.TestCase):
         self.assertEqual(flat[3], ("8", 33, 2, "SHORT"))
 
     def test_relist_is_not_a_sale(self):
-        prev = {1: ("a", 100, 20, "VERY_LONG"), 2: ("a", 100, 5, "LONG")}
+        prev = {1: ("a", 100, 20, "VERY_LONG"), 2: ("a", 90, 5, "LONG")}
         curr = {3: ("a", 95, 20, "VERY_LONG")}  # 1 relisted cheaper, 2 sold
-        self.assertEqual(collect.estimate_sales(prev, curr, 1), {"a": [5, 500]})
+        self.assertEqual(collect.estimate_sales(prev, curr, 1), {"a": [5, 450]})
+
+    def test_undercut_cancel_is_not_a_sale(self):
+        prev = {1: ("a", 100, 1, "VERY_LONG"), 2: ("a", 120, 1, "LONG")}
+        curr = {1: ("a", 100, 1, "VERY_LONG")}  # 2 vanished while 1 is cheaper: cancelled
+        self.assertEqual(collect.estimate_sales(prev, curr, 1), {})
+
+    def test_market_value_stops_at_price_jump(self):
+        prices = [(100, 10), (102, 10), (300, 10)] + [(400, 1)] * 70
+        self.assertEqual(collect.market_value(prices), 101)
 
 
 if __name__ == "__main__":

@@ -14,9 +14,12 @@ import json
 import os
 from datetime import datetime, timedelta, timezone
 
-HOURLY_FIELDS = ["ts", "item", "min", "p10", "median", "qty", "auctions", "sold", "sold_value"]
-DAILY_FIELDS = ["date", "item", "min", "p10", "median", "qty", "sold", "sold_value", "snapshots"]
-INT_FIELDS = {"ts", "min", "p10", "median", "qty", "auctions", "sold", "sold_value", "snapshots"}
+# mv = market value (TSM-style, from the cheapest 15-30 % of the quantity).
+# sv = version of the sales estimate; rows without it predate the relist and
+# cheapest-first checks, so their sales counts are not used.
+HOURLY_FIELDS = ["ts", "item", "min", "p10", "median", "qty", "auctions", "sold", "sold_value", "mv", "sv"]
+DAILY_FIELDS = ["date", "item", "min", "p10", "median", "qty", "sold", "sold_value", "snapshots", "mv"]
+INT_FIELDS = {"ts", "min", "p10", "median", "qty", "auctions", "sold", "sold_value", "snapshots", "mv", "sv"}
 
 
 def _path(data_dir, *parts):
@@ -111,7 +114,7 @@ def _summarize_day(date, rows):
     out = []
     for item, items in by_item.items():
         def med(key):
-            vals = sorted(x[key] for x in items if x[key] is not None)
+            vals = sorted(x.get(key) for x in items if x.get(key) is not None)
             return vals[len(vals) // 2] if vals else None
         out.append({
             "date": date,
@@ -119,6 +122,7 @@ def _summarize_day(date, rows):
             "min": med("min"),
             "p10": med("p10"),
             "median": med("median"),
+            "mv": med("mv"),
             "qty": round(sum(x["qty"] or 0 for x in items) / len(items)),
             "sold": sum(x["sold"] or 0 for x in items),
             "sold_value": sum(x["sold_value"] or 0 for x in items),
