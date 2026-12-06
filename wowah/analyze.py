@@ -107,6 +107,28 @@ def weighted_median(pairs):
     return None
 
 
+def cap_sales(sales, hours, priced):
+    """Damp hours where far more vanished than this item usually sells.
+
+    A seller cancelling a whole batch of cheap listings at once looks like a
+    run of sales. Each hour is capped at 3x the item's 75th-percentile hour
+    (zero-sale hours included), but never below one typical stack.
+    """
+    if not sales or hours <= 0:
+        return sales
+    counts = sorted([0] * max(0, hours - len(sales)) + [r["sold"] for r in sales])
+    q75 = counts[min(len(counts) - 1, int(0.75 * len(counts)))]
+    stacks = [r["qty"] / r["auctions"] for r in priced if r.get("auctions")]
+    stack = median(stacks) if stacks else 1
+    cap = max(3 * q75, stack, 1)
+    out = []
+    for r in sales:
+        if r["sold"] > cap:
+            r = {**r, "sold_value": r["sold_value"] * cap / r["sold"], "sold": cap}
+        out.append(r)
+    return out
+
+
 def analyze_item(key, rows, last_rows_by_item, cfg, tz, sales_days, vendor=None, vendor_buy=None):
     rows = sorted(rows, key=lambda r: r["ts"])
     priced = [r for r in rows if price_of(r) is not None]
@@ -127,6 +149,7 @@ def analyze_item(key, rows, last_rows_by_item, cfg, tz, sales_days, vendor=None,
     q25_min = quantile(mins, 0.25)
     q75_price = quantile(prices, 0.75)
     iqr = (quantile(prices, 0.75) or 0) - (quantile(prices, 0.25) or 0)
+    sales = cap_sales(sales, round(sales_days * 24), priced)
     sold = sum(r["sold"] for r in sales)
     sold_value = sum(r["sold_value"] for r in sales)
     sold_per_day = sold / sales_days if sales_days else 0
@@ -301,7 +324,9 @@ def build(cfg):
     stamps = sorted({r["ts"] for r in hourly})
     last_ts = stamps[-1] if stamps else None
     sale_stamps = {r["ts"] for r in hourly if (r.get("sv") or 0) >= SALES_VERSION}
-    sales_days = len(sale_stamps) / 24
+    # Too few hours of the current sales estimate are mostly noise (one mass
+    # cancel looks like a day's trade): wait for MIN_HOURS before using them.
+    sales_days = len(sale_stamps) / 24 if len(sale_stamps) >= MIN_HOURS else 0
     last_rows = {r["item"]: r for r in hourly if r["ts"] == last_ts}
 
     items = []

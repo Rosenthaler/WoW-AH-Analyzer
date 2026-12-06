@@ -53,6 +53,13 @@ class AnalyzeItem(unittest.TestCase):
             x.pop("sv")
         self.assertEqual(self.run_item(r)["sold_per_day"], 0)
 
+    def test_mass_cancel_is_damped(self):
+        r = rows(48, 100, 90, sold=1, sold_value=100)
+        for x in r[::2]:
+            x["sold"], x["sold_value"] = 0, 0
+        r[5]["sold"], r[5]["sold_value"] = 30, 3000  # a seller pulled 30 at once
+        self.assertLess(self.run_item(r)["sold_per_day"], 15)
+
     def test_band_follows_the_item(self):
         # A steady item: a 3x hour is an outlier. Normal hours stay.
         r = rows(48, 100, 90)

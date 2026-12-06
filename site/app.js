@@ -108,7 +108,8 @@ function renderTables() {
   const f = $("#search").value.trim().toLowerCase();
   const cls = $("#cls-filter").value;
   const match = (r) => !f || I(r).name.toLowerCase().includes(f) || String(I(r).id) === f;
-  const waiting = SUMMARY.hours_of_data < 12 ? `Der er kun ${SUMMARY.hours_of_data} snapshots endnu. Anbefalinger kommer efter ca. 12 timer og bliver bedre efter en uge.` : null;
+  const sh = SUMMARY.sales_hours ?? SUMMARY.hours_of_data;
+  const waiting = sh < 12 ? `Salgstallene samles stadig med den nye metode (${sh} af 12 timer). Anbefalinger kommer efter ca. 12 timer og bliver bedre efter en uge.` : null;
   const deals = SUMMARY.deals.filter(match), sells = SUMMARY.sells.filter(match), flips = SUMMARY.flips.filter(match);
   const all = SUMMARY.items.map((it) => ({ key: it.key })).filter((r) => match(r) && (!cls || I(r).cls === cls));
   $("#n-deals").textContent = deals.length || ""; $("#n-sells").textContent = sells.length || "";
@@ -406,7 +407,7 @@ function renderPlan() {
     ["Varer", num(plan.length), `${num(plan.reduce((a, p) => a + p.auctions, 0))} auktioner`],
   ].map(([l, v, n]) => `<div class="kpi"><div class="label">${l}</div><div class="value">${v}</div><div class="note">${n}</div></div>`).join("") : "";
   const empty = !budget ? "Skriv et beløb i guld ovenfor."
-    : SUMMARY.hours_of_data < 12 ? `Der er kun ${SUMMARY.hours_of_data} snapshots endnu. Anbefalinger kommer efter ca. 12.`
+    : (SUMMARY.sales_hours ?? SUMMARY.hours_of_data) < 12 ? `Salgstallene samles stadig (${SUMMARY.sales_hours ?? SUMMARY.hours_of_data} af 12 timer). Anbefalinger kommer efter ca. 12 timer.`
     : !SUMMARY.deals.length ? "Ingen varer er billige nok lige nu. Kig igen om lidt."
     : "Ingen køb passer til beløbet og afkastet. Prøv et større beløb eller et lavere afkast.";
   table($("#t-plan"), [col.name,
