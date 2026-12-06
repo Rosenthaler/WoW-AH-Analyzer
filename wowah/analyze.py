@@ -277,6 +277,7 @@ def crafting(items, names, cut):
             continue
         it = by_id.get(int(pid))
         for rec in recipes:
+            rec = {**rec, "n": rec.get("n") or 1}  # a few spells list 0 made
             mats, cost, missing = [], 0, []
             for mid, count in rec["m"]:
                 meta = names.get(str(mid), {})
