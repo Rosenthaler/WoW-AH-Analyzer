@@ -164,6 +164,20 @@ def is_cooldown(spell, product, skill):
             or (skill == 171 and product in TRANSMUTED))
 
 
+def recipe_levels():
+    """{spell id: (skill level it is learned at, source letters)} from Wowhead's
+    Forever profession lists (T trainer, V vendor recipe, D drop, Q quest)."""
+    path = os.path.join(os.path.dirname(__file__), "recipe_levels.txt")
+    out, spell = {}, 0
+    with open(path) as f:
+        for tok in f.read().split():
+            delta, rest = tok.split(".", 1)
+            spell += int(delta, 36)
+            i = len(rest.rstrip("TVDQCFPX"))
+            out[spell] = (int(rest[:i], 36), "".join(c for c in rest[i:] if c in "TVDQ"))
+    return out
+
+
 def crafting(items, names, cut):
     """Craft-and-sell profit for every known recipe whose product is on the AH.
 
@@ -175,6 +189,7 @@ def crafting(items, names, cut):
         if ":" not in it["key"]:
             by_id[it["id"]] = it
     out, extra = [], {}
+    levels = recipe_levels()
     for it in items:
         if ":" in it["key"] or it.get("quality") == 0 or it["hours"] < MIN_HOURS:
             continue
@@ -205,6 +220,8 @@ def crafting(items, names, cut):
                 crafts_per_day = min(crafts_per_day, 1)  # at most one a day
             out.append({"key": it["key"], "skill": PROFESSIONS.get(rec["sk"], str(rec["sk"])),
                         "spell": rec["sp"], "n": rec["n"], "mats": mats, "cooldown": cooldown,
+                        "learn": levels.get(rec["sp"], (None, ""))[0] or None,
+                        "src": levels.get(rec["sp"], (None, ""))[1],
                         "cost": rint(cost), "value": rint(value), "profit": rint(profit),
                         "roi": round(profit / cost, 2),
                         "profit_day": rint(profit * min(crafts_per_day, 20))})

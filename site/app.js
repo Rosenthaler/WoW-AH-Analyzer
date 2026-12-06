@@ -142,20 +142,27 @@ function renderProfFilter() {
   const chosen = chosenProfs();
   $("#prof-filter").innerHTML = profs.length ? profs.map((p) =>
     `<label><input type="checkbox" value="${esc(p)}" ${!chosen || chosen.includes(p) ? "checked" : ""}> ${esc(p)}</label>`).join("")
+    + `<label>Mit niveau højst <input id="prof-level" type="number" min="1" max="300" placeholder="alle" value="${esc(localStorage.getItem("proflevel") || "")}"></label>`
     + '<span class="muted">Dit valg gemmes i browseren</span>' : '<span class="muted">Ingen opskrifter endnu.</span>';
   $("#prof-filter").querySelectorAll("input").forEach((cb) => cb.onchange = () => {
     localStorage.setItem("profs", JSON.stringify([...$("#prof-filter").querySelectorAll("input:checked")].map((x) => x.value)));
     renderTables();
   });
+  const lvl = $("#prof-level");
+  if (lvl) lvl.oninput = () => { localStorage.setItem("proflevel", lvl.value); renderTables(); };
 }
+const SRC = { T: "Træner", V: "Opskrift fra forhandler", D: "Opskrift fra drop", Q: "Quest" };
+const srcText = (s) => [...new Set((s || "").split(""))].map((c) => SRC[c]).filter(Boolean).join(" / ");
 function renderCrafts(match) {
   const chosen = chosenProfs();
   const f = $("#search").value.trim().toLowerCase();
+  const maxLvl = parseInt(localStorage.getItem("proflevel") || "", 10);
   const rows = (SUMMARY.crafts || []).filter((c) => (!chosen || chosen.includes(c.skill)) && ITEMS[c.key] &&
+    (!maxLvl || !c.learn || c.learn <= maxLvl) &&
     (match(c) || (f && c.mats.some(([id]) => matInfo(id).name.toLowerCase().includes(f)))));
   $("#n-crafts").textContent = rows.length || "";
   table($("#t-crafts"), [col.name,
-    { key: "sk", label: "Fag", fmt: (r) => esc(r.skill) + (r.cooldown ? '<br><span class="pill vendor" title="Kan kun craftes cirka én gang om dagen">Cooldown</span>' : ""), sort: (r) => r.skill },
+    { key: "lv", label: "Fag og niveau", fmt: (r) => `<b>${esc(r.skill)}${r.learn ? ` ${r.learn}` : ""}</b>${r.src ? `<br><span class="muted">${esc(srcText(r.src))}</span>` : ""}${r.cooldown ? '<br><span class="pill vendor" title="Kan kun craftes cirka én gang om dagen">Cooldown</span>' : ""}`, sort: (r) => r.learn ?? 0 },
     { key: "m", label: "Materialer", fmt: (r) => matsHtml(r.mats), sort: (r) => r.mats.length },
     { key: "c", label: "Materialepris", fmt: (r) => money(r.cost), sort: (r) => r.cost },
     { key: "v", label: "Salgsværdi", fmt: (r) => money(r.value) + (r.n !== 1 ? ` <span class="muted">(${num(r.n, 1)} stk.)</span>` : ""), sort: (r) => r.value },
@@ -436,7 +443,7 @@ async function openItem(key) {
   ];
   const recipes = (SUMMARY.crafts || []).filter((c) => c.key === key);
   $("#d-crafts").innerHTML = recipes.length ? `<h3>Kan craftes med fortjeneste</h3>${recipes.map((c) =>
-    `<div class="tile"><div class="label">${esc(c.skill)}: materialer for ${money(c.cost)}, fortjeneste ${money(c.profit)} pr. craft</div><div>${matsHtml(c.mats)}</div></div>`).join("")}` : "";
+    `<div class="tile"><div class="label">${esc(c.skill)}${c.learn ? ` ${c.learn}` : ""}${c.src ? ` (${esc(srcText(c.src))})` : ""}: materialer for ${money(c.cost)}, fortjeneste ${money(c.profit)} pr. craft</div><div>${matsHtml(c.mats)}</div></div>`).join("")}` : "";
   $("#d-tiles").innerHTML = tiles.map(([l, v]) => `<div class="tile"><div class="label">${l}</div><div class="value">${v}</div></div>`).join("");
   current = { it, series: null, range: current?.range || "hourly" };
   drawDetail();

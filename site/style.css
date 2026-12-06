@@ -187,3 +187,4 @@ td:first-child { white-space: normal; min-width: 220px; }
 .mat .n { color: var(--text-secondary); }
 .when { white-space: nowrap; font-size: 13px; }
 #d-crafts h3 { font-size: 14px; margin: 18px 0 8px; color: var(--text-secondary); font-weight: 600; }
+#prof-level { width: 70px; padding: 4px 6px; }
