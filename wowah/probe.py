@@ -30,11 +30,21 @@ def wowhead(item_id):
         print(f"== spell {spell}: {_get(f'https://nether.wowhead.com/tooltip/spell/{spell}?dataEnv=16&locale=0')[:1500]}")
 
 
+def page(item_id):
+    text = _get(f"https://www.wowhead.com/forever/item={item_id}")
+    for m in re.finditer(r"created-by", text):
+        print(f"== page {item_id} @{m.start()}: {text[max(0, m.start() - 200):m.start() + 2500]}")
+        break
+    for key in ("learnedat", "colors", "skill\":"):
+        i = text.find(key)
+        print(f"   {key}: {text[max(0, i - 300):i + 300] if i >= 0 else None}")
+
+
 def main():
     ids = sys.argv[1:] or ["2589", "10060"]
-    if all(i.startswith("wh") for i in ids):
+    if all(i.startswith(("wh", "pg")) for i in ids):
         for i in ids:
-            wowhead(i[2:])
+            (wowhead if i.startswith("wh") else page)(i[2:])
         return
     cfg = Config()
     api = Blizzard(cfg.client_id, cfg.client_secret, cfg.region)
