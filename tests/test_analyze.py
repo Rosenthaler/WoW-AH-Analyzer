@@ -38,6 +38,10 @@ class AnalyzeItem(unittest.TestCase):
         it = AnalyzeItem.run_item(self, rows(24, 100_000, 90_000), vendor=1_000, vendor_buy=5_263)
         self.assertEqual(it["market"], 5_263)
 
+    def test_limited_vendor_stock_is_no_cap(self):
+        it = AnalyzeItem.run_item(self, rows(24, 100_000, 90_000, sold=3, sold_value=300_000), vendor_buy=4_000)
+        self.assertEqual(it["market"], 100_000)
+        self.assertIsNone(it["vendor_buy"])
 
     def test_joke_hours_ignored(self):
         r = rows(24, 100, 90, sold=1, sold_value=100)

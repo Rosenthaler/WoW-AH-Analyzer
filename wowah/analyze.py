@@ -22,6 +22,8 @@ MIN_VENDOR_ROI = 0.10
 BAND_MIN = 1.5           # an item may always move +-50 % without being an outlier
 BAND_MAX = 5
 BAND_K = 4               # band = 4 robust standard deviations
+RECENT_HOURS = 72        # window for the normal price
+LIMITED_VENDOR = 2       # AH price this far above a vendor's: limited vendor stock
 SELL_MAX = 2.0           # "sell now" only when the cheapest is at most 2x normal
 MAX_ITEM_FILES = 2000
 MIN_TIME_GAIN = 0.05     # best day/hour only shown when it is at least 5 % dearer
@@ -145,7 +147,10 @@ def analyze_item(key, rows, last_rows_by_item, cfg, tz, sales_days, vendor=None,
              and r["sold_value"] / r["sold"] <= ref * width]
     mins = [r["min"] for r in priced]
     prices = [price_of(r) for r in priced]
-    listed = median(prices)
+    # Normal price leans on the last three days, so a lasting price change
+    # (a doubled price that keeps selling) is picked up within days.
+    recent = [price_of(r) for r in priced if r["ts"] >= priced[-1]["ts"] - RECENT_HOURS * 3600]
+    listed = median(recent if len(recent) >= MIN_HOURS else prices)
     q25_min = quantile(mins, 0.25)
     q75_price = quantile(prices, 0.75)
     iqr = (quantile(prices, 0.75) or 0) - (quantile(prices, 0.25) or 0)
@@ -158,7 +163,11 @@ def analyze_item(key, rows, last_rows_by_item, cfg, tz, sales_days, vendor=None,
     # like huge bargains. Use the median sale price when there are sales.
     sale_prices = [(r["sold_value"] / r["sold"], r["sold"]) for r in sales]
     sale_median = weighted_median(sale_prices) if sold >= MIN_SALES_FOR_PRICE else None
-    market = min(listed, sale_median) if sale_median else listed
+    market = sale_median or listed
+    if vendor_buy and sale_median and sale_median > LIMITED_VENDOR * vendor_buy:
+        # Buyers pay far more than the vendor price, so the vendor's stock must
+        # be limited (Black Lotus at 40s): the vendor is no cap.
+        vendor_buy = None
     if vendor_buy:
         # A vendor sells it: nobody pays more than that on the AH.
         market = min(market, vendor_buy)
@@ -179,7 +188,15 @@ def analyze_item(key, rows, last_rows_by_item, cfg, tz, sales_days, vendor=None,
                 q75_sale = v
                 break
         sell_above = max(market, min(q75_sale, market * 1.5))
+        # The dearest price buyers have really paid (90th percentile).
+        run, sale_hi = 0, top[-1][0]
+        for v, w in top:
+            run += w
+            if run >= 0.9 * sold:
+                sale_hi = v
+                break
     else:
+        sale_hi = None
         sell_above = max(market, min(q75_price, market * 1.5))
     if vendor_buy:
         sell_above = min(sell_above, vendor_buy)
@@ -193,6 +210,8 @@ def analyze_item(key, rows, last_rows_by_item, cfg, tz, sales_days, vendor=None,
     return {
         "key": key,
         "ref": rint(ref),
+        "sale_hi": rint(sale_hi),
+        "vendor_buy": vendor_buy,
         "band": round(width, 2),
         "sales": sold,
         "hours": len(priced),
@@ -281,8 +300,9 @@ def crafting(items, names, cut):
             mats, cost, missing = [], 0, []
             for mid, count in rec["m"]:
                 meta = names.get(str(mid), {})
-                vbuy = meta.get("vbuy") if meta.get("whx") and "vqty" in meta else None
                 ah = by_id.get(mid, {}).get("market")
+                vbuy = by_id[mid].get("vendor_buy") if mid in by_id else (
+                    meta.get("vbuy") if meta.get("whx") and "vqty" in meta else None)
                 options = [(p, src) for p, src in ((vbuy, "vendor"), (ah, "ah")) if p]
                 if mid not in by_id:
                     extra[str(mid)] = info(mid)
@@ -367,7 +387,7 @@ def build(cfg):
             info["name"] += f" (variant {key.split(':', 1)[1]})"
         info["quality"] = meta.get("quality")
         info["vendor"] = meta.get("vendor")
-        info["vendor_buy"] = vendor_buy
+        vendor_buy = info["vendor_buy"]  # dropped when the vendor's stock is limited
         icon = meta.get("icon")
         if icon and not icon.startswith("http"):  # bare icon name from an older cache
             icon = f"https://render.worldofwarcraft.com/classic1x-eu/icons/56/{icon}.jpg"
@@ -429,8 +449,9 @@ def build(cfg):
             continue
         # Sell now: the cheapest listing is above what sales usually fetch, but
         # not so far above that nobody would pay it (a lone 100x listing).
+        # And buyers must actually have paid about that much lately.
         if (cur is not None and it["sales"] >= MIN_SALES_FOR_PRICE and it["sell_above"] <= cur <= market * SELL_MAX
-                and cur * (1 - cut) > vendor):
+                and it["sale_hi"] and cur <= it["sale_hi"] * 1.02 and cur * (1 - cut) > vendor):
             sells.append({"key": it["key"], "premium": round(cur / market - 1, 3)})
         spread = it["sell_above"] * (1 - cut) - it["buy_below"]
         if spread > 0 and it["sell_above"] * (1 - cut) > vendor:
@@ -496,6 +517,7 @@ def build(cfg):
     for it in items:
         it.pop("ref", None)
         it.pop("band", None)
+        it.pop("sale_hi", None)
         it.pop("weekday", None)
         it.pop("hour", None)
     summary = {
