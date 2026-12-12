@@ -1,0 +1,12 @@
+{
+ "faction": "alliance",
+ "house_id": 110,
+ "house_key": "eu/pvp/alliance/",
+ "house_name": "Alliance Auction House",
+ "last_auction_count": 341460,
+ "last_modified": null,
+ "last_snapshot": 1797087657,
+ "region": "eu",
+ "ruleset_id": 1,
+ "ruleset_name": "PvP"
+}
