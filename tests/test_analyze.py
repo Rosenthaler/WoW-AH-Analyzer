@@ -43,6 +43,12 @@ class AnalyzeItem(unittest.TestCase):
         self.assertEqual(it["market"], 100_000)
         self.assertIsNone(it["vendor_buy"])
 
+    def test_wrong_vendor_price_is_ignored(self):
+        # Sells all day at 57s, so a vendor can't be paying 2g 50s.
+        it = AnalyzeItem.run_item(self, rows(24, 5_800, 5_500, sold=35, sold_value=35 * 5_700), vendor=25_000)
+        self.assertFalse(it["vendor_ok"])
+        self.assertLess(it["resale"], 25_000)
+
     def test_joke_hours_ignored(self):
         r = rows(24, 100, 90, sold=1, sold_value=100)
         for x in r[:3]:

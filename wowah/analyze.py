@@ -23,6 +23,8 @@ BAND_MIN = 1.5           # an item may always move +-50 % without being an outli
 BAND_MAX = 5
 BAND_K = 4               # band = 4 robust standard deviations
 RECENT_HOURS = 72        # window for the normal price
+VENDOR_DOUBT = 0.7       # sales below 70 % of the vendor price: vendor price is wrong
+VENDOR_DOUBT_SALES = 200 # ... when it sells at least this many a day
 LIMITED_VENDOR = 2       # AH price this far above a vendor's: limited vendor stock
 SELL_MAX = 2.0           # "sell now" only when the cheapest is at most 2x normal
 MAX_ITEM_FILES = 2000
@@ -173,6 +175,10 @@ def analyze_item(key, rows, last_rows_by_item, cfg, tz, sales_days, vendor=None,
         market = min(market, vendor_buy)
     cut = cfg.ah_cut
     vendor = vendor or 0
+    if vendor and sale_median and sale_median < VENDOR_DOUBT * vendor and sold_per_day >= VENDOR_DOUBT_SALES:
+        # Hundreds of sales a day far below what a vendor would pay: nobody would do
+        # that, so the stored vendor price is wrong (e.g. changed by a patch).
+        vendor = 0
     # Never worth less than a vendor pays: that is the floor for reselling.
     resale = max(market * (1 - cut), vendor)
     buy_below = min(q25_min, resale / (1 + TARGET_MARGIN))
@@ -226,6 +232,7 @@ def analyze_item(key, rows, last_rows_by_item, cfg, tz, sales_days, vendor=None,
         "cur_qty": cur_qty,
         "cur_vs_market": round(cur_min / market, 3) if cur_min and market and reliable else None,
         "resale": rint(resale),
+        "vendor_ok": bool(vendor),
         "supply_days": round(cur_qty / sold_per_day, 1) if sold_per_day and cur_qty else None,
         "best_hour": best_times(hour, h_n, 2, 16) if reliable else None,
         "best_day": best_times(weekday, wd_n, 6, 5) if reliable else None,
@@ -386,7 +393,7 @@ def build(cfg):
         if ":" in key:
             info["name"] += f" (variant {key.split(':', 1)[1]})"
         info["quality"] = meta.get("quality")
-        info["vendor"] = meta.get("vendor")
+        info["vendor"] = meta.get("vendor") if info.pop("vendor_ok") else None
         vendor_buy = info["vendor_buy"]  # dropped when the vendor's stock is limited
         icon = meta.get("icon")
         if icon and not icon.startswith("http"):  # bare icon name from an older cache

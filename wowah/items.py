@@ -197,7 +197,8 @@ def update(api, data_dir, rows, now_ts, log=print):
 
 
 VENDOR_SECONDS = 240
-WHX_VERSION = 3  # 2: also stores crafting recipes, 3: with spell names
+WHX_VERSION = 4  # 2: also stores crafting recipes, 3: with spell names, 4: re-check after patch
+WHX_MAX_AGE = 7 * 86400  # Forever patches change vendor prices: re-check weekly
 
 
 def _purchase_quantity(api, item_id):
@@ -221,7 +222,8 @@ def update_vendor_info(api, cache, now_ts, log=print, wanted=None):
     sells it for this, else None) and a Forever-accurate "vendor" sell price.
     """
     def stale(e):
-        return e.get("whv", 1) < WHX_VERSION or (e.get("vbuy") and "vqty" not in e)
+        return (e.get("whv", 1) < WHX_VERSION or (e.get("vbuy") and "vqty" not in e)
+                or now_ts - (e.get("whx") or 0) > WHX_MAX_AGE)
 
     todo = [k for k in (wanted or cache) if k in cache and stale(cache[k])]
     # Reagents that never show up on the AH still need their vendor price.
