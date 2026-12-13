@@ -19,6 +19,7 @@ from .blizzard import ApiError, USER_AGENT
 
 VERSION = 4              # bump to refetch every cached item
 MAX_LOOKUPS = 4000
+REFRESH_DAYS = 30         # re-fetch known items this often
 LOOKUP_SECONDS = 300
 WORKERS = 12
 QUALITY = {"POOR": 0, "COMMON": 1, "UNCOMMON": 2, "RARE": 3, "EPIC": 4, "LEGENDARY": 5, "ARTIFACT": 6, "HEIRLOOM": 7}
@@ -153,7 +154,8 @@ def needs_lookup(entry, now_ts):
     if not entry:
         return True
     if entry.get("name") and entry.get("v") == VERSION:
-        return False
+        # Refresh names, levels and tooltips now and then: patches change items.
+        return now_ts - entry.get("tried", 0) > REFRESH_DAYS * 86400
     if not entry.get("name") and entry.get("v") == VERSION:
         return now_ts - entry.get("tried", 0) > 7 * 86400  # retry unknown items weekly
     return True  # old cache format
@@ -172,6 +174,8 @@ def update(api, data_dir, rows, now_ts, log=print):
         ordered.append(base)
         if needs_lookup(cache.get(base), now_ts):
             wanted.append(base)
+    # Items we know nothing about first; refreshes of known items after them.
+    wanted.sort(key=lambda b: bool((cache.get(b) or {}).get("name")))
     deadline = time.time() + LOOKUP_SECONDS
     batch = wanted[:MAX_LOOKUPS]
     done = 0
@@ -183,6 +187,8 @@ def update(api, data_dir, rows, now_ts, log=print):
                 old = cache.get(base) or {}
                 if not entry.get("name") and old.get("name"):
                     entry = {**old, "tried": now_ts}  # keep what we had
+                elif old.get("name"):
+                    entry = {**old, **entry}  # a refresh keeps the vendor and recipe facts
                 cache[base] = entry
                 done += 1
     update_vendor_info(api, cache, now_ts, log, wanted=ordered)
@@ -197,7 +203,8 @@ def update(api, data_dir, rows, now_ts, log=print):
 
 
 VENDOR_SECONDS = 240
-WHX_VERSION = 4  # 2: also stores crafting recipes, 3: with spell names, 4: re-check after patch
+WHX_VERSION = 5  # 2: also stores crafting recipes, 3: with spell names, 4: re-check after patch,
+                 # 5: Forever item level, required level and class (for disenchanting)
 WHX_MAX_AGE = 7 * 86400  # Forever patches change vendor prices: re-check weekly
 
 
@@ -257,6 +264,12 @@ def update_vendor_info(api, cache, now_ts, log=print, wanted=None):
                     entry["vqty"] = qty
                 if info.get("vendor") is not None:
                     entry["vendor"] = info["vendor"]
+                if info.get("cls") is not None:
+                    entry["wcls"] = info["cls"]
+                if info.get("req"):
+                    entry["req"] = info["req"]
+                if info.get("ilvl"):
+                    entry["ilvl"] = info["ilvl"]
                 entry["whv"] = WHX_VERSION
                 craft = info.get("craft")
                 if craft:

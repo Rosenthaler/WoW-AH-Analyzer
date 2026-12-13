@@ -7,7 +7,7 @@ import os
 import re
 import sys
 
-from . import items, storage
+from . import items, static_check, storage
 from .blizzard import ApiError, Blizzard
 from .config import Config
 
@@ -291,6 +291,7 @@ def main():
     api = Blizzard(cfg.client_id, cfg.client_secret, cfg.region)
 
     ruleset_id, house_id, _ = discover(api, cfg, state)
+    static_check.run(state, storage.utcnow_ts(), log)
     storage.write_json(state_path, state)
 
     auctions, headers = api.auctions(ruleset_id, house_id)

@@ -146,6 +146,10 @@ def parse_xml(text):
         "vendor": equip.get("sellprice"),
         "source": source,
         "craft": parse_recipes(text, info),
+        # Forever's own item level, required level and class (2 weapon, 4 armor).
+        "ilvl": info.get("level"),
+        "req": info.get("reqlevel"),
+        "cls": info.get("classs"),
     }
 
 

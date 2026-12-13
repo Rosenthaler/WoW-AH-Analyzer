@@ -10,8 +10,9 @@ local MARKET, BUY_BELOW, SELL_ABOVE, SOLD_DAY, CUR_MIN, CUR_QTY, VENDOR_BUY, FLA
   1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12
 local VENDOR_SELL, TREND, SUPPLY, DAY_BUY, DAY_SELL, DAY_GAIN, HOUR_BUY, HOUR_SELL, HOUR_GAIN =
   13, 14, 15, 16, 17, 18, 19, 20, 21
+local DE_VALUE, DE_INDEX = 22, 23
 local FLAG_JUNK, FLAG_VENDOR = 1, 2
-local REC_BUY, REC_BUY_VENDOR, REC_SELL = 1, 2, 3
+local REC_BUY, REC_BUY_VENDOR, REC_SELL, REC_BUY_DE = 1, 2, 3, 4
 local STALE_HOURS = 3
 local WEEKDAYS = { [0] = "mandag", "tirsdag", "onsdag", "torsdag", "fredag", "lørdag", "søndag" }
 
@@ -82,15 +83,29 @@ local function verdict(d, cut)
       or "Gråt skrald: ingen anbefaling."
   elseif d[FLAG] == FLAG_VENDOR then
     return "VENDOR-VARE", ORANGE, "En vendor sælger den for " .. money(d[VENDOR_BUY]) .. ": køb den ikke på AH."
-  elseif d[REC] == REC_BUY or d[REC] == REC_BUY_VENDOR then
+  elseif d[REC] == REC_BUY or d[REC] == REC_BUY_VENDOR or d[REC] == REC_BUY_DE then
     local text = string.format("Køb op til %d stk à højst %s", d[A] or 0, money(d[B]))
     if d[REC] == REC_BUY_VENDOR then text = text .. " og sælg dem til en vendor" end
+    if d[REC] == REC_BUY_DE then text = text .. " og disenchant dem" end
     if d[C] then text = text .. string.format(". Forventet profit ca. %s.", money(d[C])) end
-    return d[REC] == REC_BUY_VENDOR and "KØB TIL VENDOR" or "KØB", GREEN, text
-  elseif d[REC] == REC_SELL then
+    local head = (d[REC] == REC_BUY_VENDOR and "KØB TIL VENDOR") or (d[REC] == REC_BUY_DE and "KØB TIL DISENCHANT") or "KØB"
+    return head, GREEN, text
+  end
+  -- Holding one: which of AH, vendor and disenchanting pays most?
+  local de = d[DE_VALUE]
+  if de and net and de > net and de > (vendor or 0) then
+    local other, where = net, "AH"
+    if d[REC] == REC_SELL and d[CUR_MIN] then other = math.max(other, d[CUR_MIN] * (1 - cut)) end
+    if vendor and vendor > other then other, where = vendor, "vendor" end
+    if de > other then
+      return "DISENCHANT", PURPLE, "Giver ca. " .. money(de - other) .. " mere end " .. where
+        .. " (materialerne solgt på AH, efter gebyr)."
+    end
+  end
+  if d[REC] == REC_SELL then
     return "SÆLG NU", YELLOW, string.format("Prisen er %d%% over normalen lige nu: godt tidspunkt at sælge.", d[A] or 0)
   elseif net and vendor and vendor >= net then
-    return "SÆLG TIL VENDOR", PURPLE, "Giver " .. money(vendor - net) .. " mere end AH (efter AH-gebyr)."
+    return "SÆLG TIL VENDOR", ORANGE, "Giver " .. money(vendor - net) .. " mere end AH (efter AH-gebyr)."
   elseif net and d[SOLD_DAY] and d[SOLD_DAY] < 1 then
     return "SÆLGER SJÆLDENT", GREY, vendor and ("Sælger under 1 gang om dagen. AH giver " .. money(net - vendor)
       .. " mere end vendor, hvis den sælger.") or "Sælger under 1 gang om dagen på AH."
@@ -177,7 +192,8 @@ local function addLines(tooltip, itemID, count)
     end
   end
   local head2 = head or ""
-  if head2 ~= "SKRALD" and head2 ~= "VENDOR-VARE" and head2 ~= "SÆLG TIL VENDOR" then
+  if head2 ~= "SKRALD" and head2 ~= "VENDOR-VARE" and head2 ~= "SÆLG TIL VENDOR" and head2 ~= "DISENCHANT"
+      and head2 ~= "KØB TIL DISENCHANT" then
     local price, hint = postPrice(d, cut)
     if price then
       line(tooltip, "Sæt til salg for", money(price), WHITE, GREEN)
@@ -189,9 +205,24 @@ local function addLines(tooltip, itemID, count)
     if sell then line(tooltip, "Bedst at sælge", sell) end
     if buy then line(tooltip, "Bedst at købe", buy) end
   end
+  if d[DE_VALUE] then
+    line(tooltip, "Disenchant giver ca.", money(d[DE_VALUE]), WHITE, PURPLE)
+    local tpl = not short and d[DE_INDEX] and WoWAH_Data.de and WoWAH_Data.de[d[DE_INDEX]]
+    if tpl then
+      for i = 1, #tpl, 4 do
+        local mat, lo, hi, chance = tpl[i], tpl[i + 1], tpl[i + 2], tpl[i + 3]
+        local info = WoWAH_Data.mats and WoWAH_Data.mats[mat]
+        local qty = lo == hi and ("x" .. lo) or string.format("x%d-%d", lo, hi)
+        local price = info and info[2] and ("  " .. money(info[2]) .. " stk") or ""
+        line(tooltip, string.format("  %s %s%s", info and info[1] or ("Item " .. mat), qty, price),
+          (string.format("%g%%", chance):gsub("%.", ",")), GREY, GREY)
+      end
+    end
+  end
   if count and count > 1 and market then
     local stack = market * count * (1 - cut)
     if d[VENDOR_SELL] and d[VENDOR_SELL] * count > stack then stack = d[VENDOR_SELL] * count end
+    if d[DE_VALUE] and d[DE_VALUE] * count > stack then stack = d[DE_VALUE] * count end
     line(tooltip, string.format("Din stak (%d), netto", count), money(stack))
   end
   local age, ageColor = ageText()

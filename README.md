@@ -77,6 +77,14 @@ til addonens `Data.lua`. Spillet læser den når du logger ind eller skriver `/r
 3. I spillet: `/ahtt` viser status, `/ahtt off` og `/ahtt on` slår tooltip-linjerne fra og til.
    `/ahtt kort` viser kun dom, priser og salgspris (hold Shift for alt), `/ahtt lang` viser alt igen.
 
+Disenchant: for grønne, blå og lilla våben og rustninger beregnes hvad materialerne er værd på AH efter gebyr
+(`wowah/disenchant.py`, efter krævet level som i WoW Forever). Tooltippen viser værdien og materialerne og siger
+DISENCHANT, når det giver mere end både AH og vendor. Dashboardets køb kan også være "køb og disenchant".
+
+Faste data holdes opdateret af collectoren: vendorpriser, opskrifter og Forevers item level/krævet level/type
+tjekkes på Wowhead hver uge, navne og tooltips hentes igen hver 30. dag, og en gang om ugen sammenlignes
+disenchant-tabellen med WoW Forever-guiden. Ændrer den sig, opretter collectoren et GitHub-issue (du får en mail).
+
 Sync-scriptet holder også selve addonens kode opdateret fra dashboardet (`addon/` på GitHub Pages).
 Ny kode bruges efter `/reload`.
 

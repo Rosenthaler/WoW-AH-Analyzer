@@ -10,6 +10,7 @@ on:
 
 permissions:
   contents: write
+  issues: write
   pages: write
   id-token: write
 
@@ -51,6 +52,8 @@ jobs:
 
       - name: Collect snapshot
         run: python -m wowah.collect
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
 
       - name: Build dashboard
         run: |

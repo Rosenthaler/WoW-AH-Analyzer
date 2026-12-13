@@ -46,7 +46,8 @@ function iconHtml(it, big = false) {
   return it.icon ? `<img class="icon ${big ? "big" : ""} ${q}" src="${esc(it.icon)}" alt="" loading="lazy" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:this.className}))">`
     : `<span class="icon ${big ? "big" : ""} ${q}"></span>`;
 }
-const sellTo = (to) => to === "vendor" ? '<span class="pill vendor">Forhandler</span>' : '<span class="pill ah">AH</span>';
+const sellTo = (to) => to === "vendor" ? '<span class="pill vendor">Forhandler</span>'
+  : to === "disenchant" ? '<span class="pill de" title="Disenchant den og sælg materialerne på AH">Disenchant</span>' : '<span class="pill ah">AH</span>';
 const nameCell = (it) => `<span class="item" data-tip="${esc(it.key)}">${iconHtml(it)}<span class="iname q${it.quality ?? 1}">${esc(it.name)}</span></span>`;
 
 // ---------- tables ----------
@@ -121,7 +122,7 @@ function renderTables() {
     { key: "pt", label: "Fortjeneste i alt", fmt: (r) => money(r.profit_total), sort: (r) => r.profit_total },
     { key: "roi", label: "Afkast", fmt: (r) => `<span class="pill good">${pct(r.roi)}</span>`, sort: (r) => r.roi },
     { key: "to", label: "Sælg til", fmt: (r) => sellTo(r.sell_to), sort: (r) => r.sell_to || "" }, col.sold,
-    { key: "days", label: "Salgstid", fmt: (r) => r.sell_to === "vendor" ? '<span class="muted">straks</span>' : days(r.days), sort: (r) => r.days ?? 0 }],
+    { key: "days", label: "Salgstid", fmt: (r) => r.sell_to === "vendor" ? '<span class="muted">straks</span>' : r.sell_to === "disenchant" ? '<span class="muted">materialer</span>' : days(r.days), sort: (r) => r.days ?? 0 }],
     deals, waiting || "Ingen gode køb lige nu. Kig igen om lidt.");
   table($("#t-sells"), [col.name, col.cur, col.sell, col.market,
     { key: "pr", label: "Over normal", fmt: (r) => `<span class="pill good">+${pct(r.premium)}</span>`, sort: (r) => r.premium }, col.sold, col.qty],
@@ -259,6 +260,7 @@ function itemTipHtml(it, series) {
     <div class="kv"><span>Udbudt nu</span><b>${num(it.cur_qty)}${it.supply_days ? ` <span class="muted">(${days(it.supply_days)} salg)</span>` : ""}</b></div>
     ${it.best_hour ? `<div class="kv"><span>Tid på døgnet</span><b class="when">${bestText(it.best_hour, HOUR_LABELS, "kl. ")}</b></div>` : ""}
     ${it.best_day ? `<div class="kv"><span>Ugedag</span><b class="when">${bestText(it.best_day, WEEKDAYS)}</b></div>` : ""}
+    ${it.de_value ? `<div class="kv"><span>Disenchant giver ca.</span><b>${money(it.de_value)}</b></div>` : ""}
     ${vbuy}${it.vendor_buy ? '<div class="warn">Kan købes hos en forhandler, så den bliver ikke anbefalet over den pris.</div>' : ""}${it.quality === 0 ? '<div class="warn">Grå vare: bliver aldrig anbefalet.</div>' : ""}
     ${series === undefined ? '<div class="loading">Henter prisgraf …</div>' : hourly.length > 1 ? `<div class="spark">${sparkline(hourly)}</div><div class="loading">Markedsværdi, seneste ${Math.round(hourly.length / 24) || 1} dage</div>` : ""}`;
 }
@@ -449,7 +451,7 @@ function renderPlan() {
     { key: "q", label: "Køb", fmt: (r) => `${num(r.qty)} stk. <span class="muted">(${num(r.auctions)} auk.)</span>`, sort: (r) => r.qty },
     { key: "mu", label: "Betal højst pr. stk.", fmt: (r) => money(r.maxUnit), sort: (r) => r.maxUnit },
     { key: "c", label: "Pris i alt", fmt: (r) => money(r.cost), sort: (r) => r.cost },
-    { key: "s", label: "Sælg til pr. stk.", fmt: (r) => r.to === "vendor" ? `${money(I(r).vendor)} ${sellTo(r.to)}` : money(I(r).market), sort: (r) => I(r).market },
+    { key: "s", label: "Sælg til pr. stk.", fmt: (r) => r.to === "vendor" ? `${money(I(r).vendor)} ${sellTo(r.to)}` : r.to === "disenchant" ? `${money(I(r).de_value)} ${sellTo(r.to)}` : money(I(r).market), sort: (r) => I(r).market },
     { key: "p", label: "Fortjeneste", cls: "good", fmt: (r) => money(r.profit), sort: (r) => r.profit },
     { key: "r", label: "Afkast", fmt: (r) => `<span class="pill good">${pct(r.profit / r.cost)}</span>`, sort: (r) => r.profit / r.cost },
     col.sold], plan, empty);
@@ -475,6 +477,7 @@ async function openItem(key) {
     ["Bedste tid på døgnet", bestText(it.best_hour, HOUR_LABELS, "kl. ") || '<span class="muted">ikke nok data endnu</span>'],
     ["Bedste ugedag", bestText(it.best_day, WEEKDAYS) || '<span class="muted">kræver ca. en uges data</span>'],
     ["Forhandler betaler", money(it.vendor || null)],
+    ["Disenchant giver ca.", it.de_value ? money(it.de_value) + ' <span class="muted">(materialer på AH, efter gebyr)</span>' : '<span class="muted">kan ikke disenchantes</span>'],
     ["Forhandler sælger for", it.vendor_buy ? money(it.vendor_buy) : '<span class="muted">sælges ikke</span>'],
   ];
   const recipes = (SUMMARY.crafts || []).filter((c) => c.key === key);

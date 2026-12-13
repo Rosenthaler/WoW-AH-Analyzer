@@ -9,7 +9,7 @@ import sys
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
-from . import addon_export, storage
+from . import addon_export, disenchant, storage
 from .config import Config
 from .collect import SALES_VERSION
 from .wowhead import PROFESSIONS
@@ -32,6 +32,7 @@ MIN_TIME_GAIN = 0.05     # best day/hour only shown when it is at least 5 % dear
 MAX_DAYS_TO_SELL = 7     # skip buys that would sit on the AH longer than this
 BUY_DAYS = 2             # buy at most this many days of sales
 MAX_CRAFTS = 600
+MAX_DE_BUY = 10        # at most this many of one item to disenchant per deal
 TREND_MIN_HOURS = 12   # hourly points needed on each side for a 24-hour trend
 TOOLTIP_SHARDS = 64
 
@@ -364,6 +365,56 @@ def crafting(items, names, cut):
         {k: v for k, v in extra.items() if v.get("name")}
 
 
+def add_disenchant(items, names, snapshot, cut, deals):
+    """Expected disenchant value per item ("de_value", "de"), and buy-to-disenchant deals.
+
+    Materials are priced at their normal AH price after the cut. A deal needs
+    every likely material to sell at least once a day."""
+    by_id = {it["id"]: it for it in items if ":" not in it["key"]}
+    prices = {m: by_id[m]["market"] for m in disenchant.MATERIALS if m in by_id and by_id[m].get("market")}
+    liquid = {m for m in disenchant.MATERIALS if m in by_id and by_id[m]["sold_per_day"] >= MIN_SOLD_PER_DAY}
+    existing = {d["key"]: i for i, d in enumerate(deals)}
+    for it in items:
+        if ":" in it["key"]:
+            continue
+        results = disenchant.outcomes(names.get(str(it["id"]), {}))
+        if not results:
+            continue
+        value = disenchant.value(results, prices, cut)
+        if not value:
+            continue
+        it["de"] = [[m, lo, hi, round(c, 3)] for m, lo, hi, c in results]
+        it["de_value"] = rint(value)
+        cur = it["cur_min"]
+        if cur is None or (it.get("vendor_buy") and cur >= it["vendor_buy"] * (1 - cut)):
+            continue
+        if any(c >= 0.2 and m not in liquid for m, _lo, _hi, c in results):
+            continue
+        limit = value / (1 + TARGET_MARGIN)
+        if cur > limit:
+            continue
+        qty, cost = cheap_quantity(snapshot, it["key"], limit)
+        if not qty:
+            continue
+        take = min(qty, MAX_DE_BUY)
+        avg_cost = cost / qty
+        profit_unit = value - avg_cost
+        if profit_unit <= 0:
+            continue
+        old = existing.get(it["key"])
+        if old is not None and deals[old]["profit_unit"] >= profit_unit:
+            continue  # selling it on the AH (or to a vendor) pays more
+        lots = sorted((unit, n) for unit, n in snapshot.get(it["key"], ()) if unit is not None and unit <= limit)[:40]
+        deal = {"key": it["key"], "qty_cheap": qty, "suggest_qty": take, "limit": rint(limit),
+                "lots": [list(lot) for lot in lots], "sell_net": rint(value), "sell_to": "disenchant",
+                "days": None, "profit_unit": rint(profit_unit), "profit_total": rint(profit_unit * take),
+                "roi": round(profit_unit / avg_cost, 2) if avg_cost else None}
+        if old is not None:
+            deals[old] = deal
+        else:
+            deals.append(deal)
+
+
 def build(cfg):
     data_dir = cfg.data_dir
     now_ts = storage.utcnow_ts()
@@ -474,6 +525,7 @@ def build(cfg):
             flips.append({"key": it["key"], "spread": rint(spread), "best_hour": it.get("best_hour"),
                           "score": rint(spread * min(it["sold_per_day"], 20))})
     crafts, all_recipes, reagents, recipe_items = crafting(items, names, cut)
+    add_disenchant(items, names, snapshot, cut, deals)
     deals.sort(key=lambda d: -d["profit_total"])
     sells.sort(key=lambda d: -d["premium"])
     flips.sort(key=lambda d: -d["score"])
