@@ -8,8 +8,12 @@ Format (positional, to keep the file small):
     WoWAH_Data = {
       ts = <unix time of the AH snapshot>, house = "...", cut = 0.05,
       items = { [itemId] = {market, buy_below, sell_above, sold_per_day,
-                            cur_min, cur_qty, vendor_buy, flag, rec, a, b, c}, ... },
+                            cur_min, cur_qty, vendor_buy, flag, rec, a, b, c,
+                            vendor_sell, trend_pct, supply_days,
+                            best_day_buy, best_day_sell, best_day_gain_pct,
+                            best_hour_buy, best_hour_sell, best_hour_gain_pct}, ... },
     }
+Missing values are nil. best_day_*: 0 = Monday; best_hour_*: local hour (0-23).
 flag: 1 = grey junk (never recommended), 2 = a vendor sells it for about the
       same or less (never worth buying on the AH).
 rec:  1 = buy (a = suggested quantity, b = buy at or below this price per unit,
@@ -48,7 +52,7 @@ def item_row(it, deal, sell, cut):
         flag = FLAG_JUNK
     elif it.get("vendor_buy") and it.get("cur_min") is not None and it["cur_min"] >= it["vendor_buy"] * (1 - cut):
         flag = FLAG_VENDOR
-    rec = extra = ()
+    rec, extra = None, ()
     if flag is None and deal:
         rec = REC_BUY_VENDOR if deal["sell_to"] == "vendor" else REC_BUY
         extra = (deal["suggest_qty"], deal.get("limit"), deal["profit_total"])
@@ -57,8 +61,11 @@ def item_row(it, deal, sell, cut):
         extra = (int(round(sell["premium"] * 100)),)
     row = [it.get("market"), it.get("buy_below"), it.get("sell_above"), it.get("sold_per_day"),
            it.get("cur_min"), it.get("cur_qty"), it.get("vendor_buy"), flag]
-    if rec:
-        row += [rec, *extra]
+    row += [rec or None, *extra] + [None] * (3 - len(extra))
+    trend = it.get("trend")
+    row += [it.get("vendor") or None, None if trend is None else int(round(trend * 100)), it.get("supply_days")]
+    for best in (it.get("best_day"), it.get("best_hour")):
+        row += [best["buy"], best["sell"], int(round(best["gain"] * 100))] if best else [None] * 3
     while row and row[-1] is None:
         row.pop()
     return row

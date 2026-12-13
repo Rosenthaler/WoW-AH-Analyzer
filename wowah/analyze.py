@@ -32,6 +32,7 @@ MIN_TIME_GAIN = 0.05     # best day/hour only shown when it is at least 5 % dear
 MAX_DAYS_TO_SELL = 7     # skip buys that would sit on the AH longer than this
 BUY_DAYS = 2             # buy at most this many days of sales
 MAX_CRAFTS = 600
+TREND_MIN_HOURS = 12   # hourly points needed on each side for a 24-hour trend
 TOOLTIP_SHARDS = 64
 
 
@@ -207,6 +208,13 @@ def analyze_item(key, rows, last_rows_by_item, cfg, tz, sales_days, vendor=None,
     if vendor_buy:
         sell_above = min(sell_above, vendor_buy)
     reliable = sold_per_day >= MIN_SOLD_PER_DAY
+    # Trend: the last day's price against the days before it.
+    day_ago = priced[-1]["ts"] - 24 * 3600
+    last_day = [price_of(r) for r in priced if r["ts"] > day_ago]
+    before = [price_of(r) for r in priced if r["ts"] <= day_ago]
+    trend = None
+    if len(last_day) >= TREND_MIN_HOURS and len(before) >= TREND_MIN_HOURS and median(before):
+        trend = round(median(last_day) / median(before) - 1, 3)
     wd_n, h_n = [], []
     weekday = profile(priced, tz, market, "weekday", wd_n)
     hour = profile(priced, tz, market, "hour", h_n)
@@ -233,6 +241,7 @@ def analyze_item(key, rows, last_rows_by_item, cfg, tz, sales_days, vendor=None,
         "cur_vs_market": round(cur_min / market, 3) if cur_min and market and reliable else None,
         "resale": rint(resale),
         "vendor_ok": bool(vendor),
+        "trend": trend,
         "supply_days": round(cur_qty / sold_per_day, 1) if sold_per_day and cur_qty else None,
         "best_hour": best_times(hour, h_n, 2, 16) if reliable else None,
         "best_day": best_times(weekday, wd_n, 6, 5) if reliable else None,

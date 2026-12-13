@@ -25,6 +25,9 @@ class AddonExport(unittest.TestCase):
         }
         rows = {k: addon_export.item_row(it, d, s, 0.05) for k, (it, d, s) in cases.items()}
         self.assertEqual(rows[1], [100, 80, 120, 3.456, 90, 5, None, 1])
+        extra = addon_export.item_row(item(5, vendor=40, trend=-0.042, supply_days=1.4,
+                                           best_day={"buy": 1, "sell": 5, "gain": 0.081}), None, None, 0.05)
+        self.assertEqual(extra[8:], [None] * 4 + [40, -4, 1.4, 1, 5, 8])
         self.assertEqual(rows[2][8:], [1, 4, 80, 60])
         self.assertEqual(rows[3][8:], [3, 25])
         self.assertEqual(rows[4][7], 2)

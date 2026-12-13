@@ -6,6 +6,7 @@ param([switch]$Loop, [int]$Minutes = 30)
 
 $ErrorActionPreference = 'Stop'
 $Url = 'https://rosenthaler.github.io/WoW-AH-Analyzer/data/WoWAHData.lua'
+$CodeUrl = 'https://rosenthaler.github.io/WoW-AH-Analyzer/addon'
 $AddonDir = Split-Path -Parent $PSScriptRoot
 $Target = Join-Path $AddonDir 'Data.lua'
 $Log = Join-Path $PSScriptRoot 'sync.log'
@@ -21,7 +22,37 @@ function Write-Log($msg) {
     } catch { }
 }
 
+# Keeps the addon's own files up to date from the dashboard. A file is only
+# replaced when the download looks right. New code is used after /reload
+# (a changed .toc needs a game restart).
+function Update-Code {
+    $files = @(
+        @{ Name = 'WoWAHTooltip.lua'; Dir = $AddonDir; Check = 'WoWAH_Data' },
+        @{ Name = 'WoWAHTooltip.toc'; Dir = $AddonDir; Check = '## Interface:' },
+        @{ Name = 'sync.ps1'; Dir = $PSScriptRoot; Check = 'function Sync-Once' }
+    )
+    $bust = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+    foreach ($f in $files) {
+        $target = Join-Path $f.Dir $f.Name
+        $tmp = "$target.download"
+        try {
+            Invoke-WebRequest -Uri "$CodeUrl/$($f.Name)?t=$bust" -OutFile $tmp -UseBasicParsing -TimeoutSec 60
+            if (-not (Select-String -Path $tmp -SimpleMatch $f.Check -Quiet)) { throw 'unexpected content' }
+            if ((Test-Path $target) -and ((Get-FileHash $tmp).Hash -eq (Get-FileHash $target).Hash)) {
+                Remove-Item $tmp -Force
+                continue
+            }
+            Move-Item -Path $tmp -Destination $target -Force
+            Write-Log "Updated $($f.Name)."
+        } catch {
+            Write-Log "Could not update $($f.Name): $($_.Exception.Message)"
+            if (Test-Path $tmp) { Remove-Item $tmp -Force -ErrorAction SilentlyContinue }
+        }
+    }
+}
+
 function Sync-Once {
+    Update-Code
     $tmp = "$Target.download"
     try {
         $bust = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()

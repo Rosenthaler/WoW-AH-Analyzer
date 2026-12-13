@@ -8,9 +8,21 @@ WoWAHTooltipDB = WoWAHTooltipDB or {}
 -- Field positions in WoWAH_Data.items[itemId] (see wowah/addon_export.py).
 local MARKET, BUY_BELOW, SELL_ABOVE, SOLD_DAY, CUR_MIN, CUR_QTY, VENDOR_BUY, FLAG, REC, A, B, C =
   1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12
+local VENDOR_SELL, TREND, SUPPLY, DAY_BUY, DAY_SELL, DAY_GAIN, HOUR_BUY, HOUR_SELL, HOUR_GAIN =
+  13, 14, 15, 16, 17, 18, 19, 20, 21
 local FLAG_JUNK, FLAG_VENDOR = 1, 2
 local REC_BUY, REC_BUY_VENDOR, REC_SELL = 1, 2, 3
 local STALE_HOURS = 3
+local WEEKDAYS = { [0] = "mandag", "tirsdag", "onsdag", "torsdag", "fredag", "lørdag", "søndag" }
+
+local WHITE = { 1, 1, 1 }
+local GREY = { 0.6, 0.6, 0.6 }
+local GREEN = { 0.2, 1, 0.2 }
+local YELLOW = { 1, 0.85, 0.1 }
+local ORANGE = { 1, 0.6, 0.2 }
+local RED = { 1, 0.35, 0.35 }
+local BLUE = { 0.4, 0.8, 1 }
+local PURPLE = { 0.75, 0.55, 1 }
 
 local function money(copper)
   if not copper then return "?" end
@@ -32,18 +44,93 @@ end
 
 local function ageText()
   local h = dataAgeHours()
-  if not h then return "", 1, 1, 1 end
+  if not h then return "ukendt alder", GREY end
   if h < 1 then
-    return string.format("%d min. gammel", math.max(0, math.floor(h * 60))), 0.6, 0.6, 0.6
+    return string.format("%d min. gammel", math.max(0, math.floor(h * 60))), GREY
   end
   local text = string.format("%.0f t. gammel", h)
-  if h >= STALE_HOURS then return text, 1, 0.3, 0.3 end
-  return text, 0.6, 0.6, 0.6
+  if h >= STALE_HOURS then return text, RED end
+  return text, GREY
 end
 
 local function decimal(x)
   if x >= 10 then return string.format("%.0f", x) end
   return (string.format("%.1f", x):gsub("%.", ","))
+end
+
+local function pct(p)
+  if p > 0 then return "+" .. p .. "%" end
+  return p .. "%"
+end
+
+local function line(tooltip, left, right, lc, rc)
+  lc, rc = lc or WHITE, rc or WHITE
+  tooltip:AddDoubleLine(left, right, lc[1], lc[2], lc[3], rc[1], rc[2], rc[3])
+end
+
+local function note(tooltip, text, c)
+  c = c or WHITE
+  tooltip:AddLine(text, c[1], c[2], c[3], true)
+end
+
+-- The headline verdict (right side of the header) and one line explaining it.
+local function verdict(d, cut)
+  local market, vendor = d[MARKET], d[VENDOR_SELL]
+  local net = market and market * (1 - cut)
+  if d[FLAG] == FLAG_JUNK then
+    return "SKRALD", GREY, vendor and ("Gråt skrald: sælg det til en vendor for " .. money(vendor) .. ".")
+      or "Gråt skrald: ingen anbefaling."
+  elseif d[FLAG] == FLAG_VENDOR then
+    return "VENDOR-VARE", ORANGE, "En vendor sælger den for " .. money(d[VENDOR_BUY]) .. ": køb den ikke på AH."
+  elseif d[REC] == REC_BUY or d[REC] == REC_BUY_VENDOR then
+    local text = string.format("Køb op til %d stk à højst %s", d[A] or 0, money(d[B]))
+    if d[REC] == REC_BUY_VENDOR then text = text .. " og sælg dem til en vendor" end
+    if d[C] then text = text .. string.format(". Forventet profit ca. %s.", money(d[C])) end
+    return d[REC] == REC_BUY_VENDOR and "KØB TIL VENDOR" or "KØB", GREEN, text
+  elseif d[REC] == REC_SELL then
+    return "SÆLG NU", YELLOW, string.format("Prisen er %d%% over normalen lige nu: godt tidspunkt at sælge.", d[A] or 0)
+  elseif net and vendor and vendor >= net then
+    return "SÆLG TIL VENDOR", PURPLE, "Giver " .. money(vendor - net) .. " mere end AH (efter AH-gebyr)."
+  elseif net and d[SOLD_DAY] and d[SOLD_DAY] < 1 then
+    return "SÆLGER SJÆLDENT", GREY, vendor and ("Sælger under 1 gang om dagen. AH giver " .. money(net - vendor)
+      .. " mere end vendor, hvis den sælger.") or "Sælger under 1 gang om dagen på AH."
+  elseif net then
+    return "SÆLG PÅ AH", BLUE, vendor and ("Giver " .. money(net - vendor) .. " mere end vendor (efter AH-gebyr).")
+      or "Kan ikke sælges til vendor."
+  end
+end
+
+-- What to list it for: undercut the cheapest by 1c while that is near normal;
+-- otherwise list at the normal price and wait. Never below the vendor price.
+local function postPrice(d, cut)
+  local market, cur = d[MARKET], d[CUR_MIN]
+  if not market then return nil end
+  local price, hint
+  if cur and cur >= market * 0.97 then
+    price, hint = cur - 1, "underbyd billigste med 1c"
+  elseif cur then
+    price, hint = market, "de billigste er under normalen: vent, eller sæt til normalpris"
+  else
+    price, hint = d[SELL_ABOVE] or market, "ingen andre sælger den lige nu"
+  end
+  local vendor = d[VENDOR_SELL]
+  if vendor then
+    local floor = math.ceil(vendor / (1 - cut)) + 1
+    if price < floor then price, hint = floor, "mindst hvad en vendor betaler, efter gebyr" end
+  end
+  return price, hint
+end
+
+local function bestTime(d, which)
+  local dayIdx, hourIdx = d[which == "buy" and DAY_BUY or DAY_SELL], d[which == "buy" and HOUR_BUY or HOUR_SELL]
+  local parts = {}
+  if dayIdx and WEEKDAYS[dayIdx] then table.insert(parts, WEEKDAYS[dayIdx]) end
+  if hourIdx then table.insert(parts, string.format("kl. %02d", hourIdx)) end
+  if #parts == 0 then return nil end
+  local gain = math.max(d[DAY_GAIN] or 0, d[HOUR_GAIN] or 0)
+  local text = table.concat(parts, ", ")
+  if which == "sell" and gain > 0 then text = text .. string.format(" (+%d%%)", gain) end
+  return text
 end
 
 local function addLines(tooltip, itemID, count)
@@ -53,43 +140,62 @@ local function addLines(tooltip, itemID, count)
   if not d then return end
   if tooltip.wowahShown == itemID then return end  -- some hooks fire twice
   tooltip.wowahShown = itemID
+  local cut = (WoWAH_Data and WoWAH_Data.cut) or 0.05
+  local short = WoWAHTooltipDB.short and not IsShiftKeyDown()
 
-  local age, ar, ag, ab = ageText()
+  local head, headColor, why = verdict(d, cut)
   tooltip:AddLine(" ")
-  tooltip:AddDoubleLine("AH-analyse", age, 0.4, 0.8, 1, ar, ag, ab)
-  if d[MARKET] then
-    tooltip:AddDoubleLine("Normalpris", money(d[MARKET]), 1, 1, 1, 1, 1, 1)
-  end
-  if d[CUR_MIN] then
-    tooltip:AddDoubleLine("Billigst nu", money(d[CUR_MIN]) .. string.format(" (%d stk)", d[CUR_QTY] or 0),
-      1, 1, 1, 1, 1, 1)
-  end
-  if d[BUY_BELOW] and d[SELL_ABOVE] then
-    tooltip:AddDoubleLine("Køb under / sælg over", money(d[BUY_BELOW]) .. " / " .. money(d[SELL_ABOVE]),
-      1, 1, 1, 1, 1, 1)
-  end
-  if d[SOLD_DAY] then
-    tooltip:AddDoubleLine("Salg pr. dag", decimal(d[SOLD_DAY]), 1, 1, 1, 1, 1, 1)
-  end
-  if count and count > 1 and d[MARKET] then
-    tooltip:AddDoubleLine(string.format("Din stak (%d)", count), money(d[MARKET] * count), 1, 1, 1, 1, 1, 1)
-  end
+  line(tooltip, "AH-analyse", head or "", BLUE, headColor)
+  if why then note(tooltip, why, headColor) end
 
-  local flag, rec = d[FLAG], d[REC]
-  if flag == FLAG_JUNK then
-    tooltip:AddLine("Gråt skrald: ingen anbefaling", 0.6, 0.6, 0.6)
-  elseif flag == FLAG_VENDOR then
-    tooltip:AddLine("En vendor sælger den for " .. money(d[VENDOR_BUY]) .. ": køb den ikke på AH", 1, 0.6, 0.2, true)
-  elseif rec == REC_BUY or rec == REC_BUY_VENDOR then
-    local text = string.format("KØB op til %d stk à højst %s", d[A] or 0, money(d[B]))
-    if rec == REC_BUY_VENDOR then text = text .. " og sælg til vendor" end
-    tooltip:AddLine(text, 0.2, 1, 0.2, true)
-    if d[C] then
-      tooltip:AddLine("Forventet profit ca. " .. money(d[C]), 0.2, 1, 0.2)
+  local market, cur = d[MARKET], d[CUR_MIN]
+  if market then
+    local right = money(market)
+    if d[TREND] and d[TREND] ~= 0 and not short then
+      right = right .. string.format(" (%s %s)", d[TREND] > 0 and "steget" or "faldet", pct(d[TREND]))
     end
-  elseif rec == REC_SELL then
-    tooltip:AddLine(string.format("SÆLG NU: %d%% over normalprisen", d[A] or 0), 1, 0.85, 0.1)
+    line(tooltip, "Normalpris", right)
   end
+  if cur then
+    local right = money(cur)
+    if market and market > 0 then
+      right = right .. " (" .. pct(math.floor((cur / market - 1) * 100 + 0.5)) .. ")"
+    end
+    line(tooltip, string.format("Billigst nu (%d stk)", d[CUR_QTY] or 0), right)
+  end
+  if not short then
+    if d[BUY_BELOW] and d[SELL_ABOVE] then
+      line(tooltip, "Køb under / sælg over", money(d[BUY_BELOW]) .. " / " .. money(d[SELL_ABOVE]))
+    end
+    if d[VENDOR_SELL] then
+      line(tooltip, "Vendor betaler", money(d[VENDOR_SELL]))
+    end
+    if d[SOLD_DAY] then
+      local right = decimal(d[SOLD_DAY])
+      if d[SUPPLY] then right = right .. " (udbud: " .. decimal(d[SUPPLY]) .. " dage)" end
+      line(tooltip, "Salg pr. dag", right)
+    end
+  end
+  local head2 = head or ""
+  if head2 ~= "SKRALD" and head2 ~= "VENDOR-VARE" and head2 ~= "SÆLG TIL VENDOR" then
+    local price, hint = postPrice(d, cut)
+    if price then
+      line(tooltip, "Sæt til salg for", money(price), WHITE, GREEN)
+      if not short then note(tooltip, "  " .. hint, GREY) end
+    end
+  end
+  if not short then
+    local sell, buy = bestTime(d, "sell"), bestTime(d, "buy")
+    if sell then line(tooltip, "Bedst at sælge", sell) end
+    if buy then line(tooltip, "Bedst at købe", buy) end
+  end
+  if count and count > 1 and market then
+    local stack = market * count * (1 - cut)
+    if d[VENDOR_SELL] and d[VENDOR_SELL] * count > stack then stack = d[VENDOR_SELL] * count end
+    line(tooltip, string.format("Din stak (%d), netto", count), money(stack))
+  end
+  local age, ageColor = ageText()
+  line(tooltip, "Data", age, GREY, ageColor)
   tooltip:Show()
 end
 
@@ -157,8 +263,9 @@ local function status()
     print("|cff66ccffAH Tooltip:|r ingen data endnu. Kør sync og skriv /reload.")
     return
   end
-  print(string.format("|cff66ccffAH Tooltip:|r %d varer, AH-data er %s. %s", countItems(), (ageText()),
-    WoWAHTooltipDB.off and "Slået FRA (/ahtt on)." or "Slået til."))
+  print(string.format("|cff66ccffAH Tooltip:|r %d varer, AH-data er %s. %s %s", countItems(), (ageText()),
+    WoWAHTooltipDB.off and "Slået FRA (/ahtt on)." or "Slået til.",
+    WoWAHTooltipDB.short and "Kort visning (/ahtt lang, eller hold Shift)." or "Fuld visning (/ahtt kort)."))
 end
 
 SLASH_WOWAHTOOLTIP1 = "/ahtt"
@@ -168,6 +275,10 @@ SlashCmdList.WOWAHTOOLTIP = function(msg)
     WoWAHTooltipDB.off = true
   elseif msg == "on" then
     WoWAHTooltipDB.off = nil
+  elseif msg == "kort" then
+    WoWAHTooltipDB.short = true
+  elseif msg == "lang" then
+    WoWAHTooltipDB.short = nil
   end
   status()
 end

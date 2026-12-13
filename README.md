@@ -62,7 +62,8 @@ Første kørsel skriver alle rulesets og auktionshuse i loggen, så du kan se hv
 ## Addon: priser i spillets tooltip
 
 `addon/WoWAHTooltip` er en addon til WoW Forever (Interface 16001), der viser normalpris, billigste pris nu,
-køb under / sælg over, salg pr. dag og en anbefaling (KØB / SÆLG NU) når du holder musen over en vare.
+køb under / sælg over, salg pr. dag, prisudvikling det sidste døgn, hvad du skal sætte den til salg for,
+bedste ugedag og time at købe og sælge, og en dom øverst (KØB, SÆLG NU, SÆLG PÅ AH, SÆLG TIL VENDOR, SKRALD ...) når du holder musen over en vare.
 Den følger de samme regler som dashboardet: ingen anbefalinger på gråt skrald, og varer som en vendor sælger
 billigere bliver markeret i stedet for anbefalet.
 
@@ -74,6 +75,10 @@ til addonens `Data.lua`. Spillet læser den når du logger ind eller skriver `/r
 2. Dobbeltklik `AddOns\WoWAHTooltip\sync\Installer sync.cmd`. Den henter data med det samme og starter
    en skjult baggrundsopdatering, som også starter når Windows starter.
 3. I spillet: `/ahtt` viser status, `/ahtt off` og `/ahtt on` slår tooltip-linjerne fra og til.
+   `/ahtt kort` viser kun dom, priser og salgspris (hold Shift for alt), `/ahtt lang` viser alt igen.
+
+Sync-scriptet holder også selve addonens kode opdateret fra dashboardet (`addon/` på GitHub Pages).
+Ny kode bruges efter `/reload`.
 
 `Fjern sync.cmd` stopper baggrundsopdateringen. Loggen ligger i `sync\sync.log`.
 
