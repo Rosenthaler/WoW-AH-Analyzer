@@ -20,7 +20,7 @@ class Outcomes(unittest.TestCase):
         self.assertEqual(de.outcomes({"quality": 3, "class": "Weapon", "req": 5}), [(de.SMALL_GLIMMERING, 1, 1, 1.0)])
         self.assertEqual(de.outcomes({"quality": 3, "class": "Armor", "req": 58})[1][0], de.NEXUS_CRYSTAL)
         self.assertEqual(de.outcomes({"quality": 4, "class": "Armor", "req": 45}), [(de.LARGE_RADIANT, 2, 4, 1.0)])
-        self.assertEqual(de.outcomes({"quality": 4, "class": "Armor", "req": 60}), [(de.NEXUS_CRYSTAL, 1, 2, 1.0)])
+        self.assertEqual(de.outcomes({"quality": 4, "class": "Armor", "req": 60}), [(de.NEXUS_CRYSTAL, 1, 1, 1.0)])
 
     def test_not_disenchantable(self):
         self.assertIsNone(de.outcomes({"quality": 1, "class": "Armor", "req": 20}))

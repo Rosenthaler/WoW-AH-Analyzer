@@ -97,9 +97,10 @@ def outcomes(meta):
             return [(shard, 1, 1, 1 - NEXUS_FROM_RARE), (NEXUS_CRYSTAL, 1, 1, NEXUS_FROM_RARE)]
         return [(shard, 1, 1, 1.0)]
     # Epic
-    if lo >= 56:
-        return [(NEXUS_CRYSTAL, 1, 2, 1.0)]
     if lo >= 51:
+        # Classic gives 1-2 crystals from the highest epics, but Forever's crafted
+        # level 56 epics sell steadily for less than 1.5 crystals, which nobody
+        # would accept if they gave that. Count one until the game shows more.
         return [(NEXUS_CRYSTAL, 1, 1, 1.0)]
     return [(shard or SMALL_GLIMMERING, 2, 4, 1.0)]
 
