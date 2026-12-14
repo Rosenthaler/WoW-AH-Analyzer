@@ -38,8 +38,10 @@ class AddonExport(unittest.TestCase):
             n = addon_export.write(path, [item(7), item(8, key="8:1"), item(9, market=None)], [], [],
                                    0.05, 1, 2, 'A "house"')
             text = open(path, encoding="utf-8").read()
-        self.assertEqual(n, 1)
+        self.assertEqual(n, 2)  # 7 and the suffix variant 8:1
         self.assertIn('[7]={100,80,120,3.46,90,5},', text)
+        self.assertIn('["8:1"]={', text)
+        self.assertIn("sfx = {[1]=true},", text)
         self.assertIn('house = "A \\"house\\"",', text)
         self.assertTrue(text.splitlines()[1].startswith("WoWAH_Data = {"))
 

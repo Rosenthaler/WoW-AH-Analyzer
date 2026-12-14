@@ -88,5 +88,16 @@ class Flatten(unittest.TestCase):
         self.assertEqual(collect.market_value(prices), 101)
 
 
+class Suffix(unittest.TestCase):
+    def test_suffix_key(self):
+        self.assertEqual(collect.item_key({"id": 9828, "bonus_lists": [12720], "context": 1}), "9828:12720")
+        self.assertEqual(collect.item_key({"id": 9828, "bonus_lists": [5]}), "9828")
+        self.assertEqual(collect.item_key({"id": 2589}), "2589")
+
+    def test_suffix_name(self):
+        from wowah import suffixes
+        self.assertEqual(suffixes.name("Scaled Leather Boots", "9828:12720"), "Scaled Leather Boots of the Owl")
+
+
 if __name__ == "__main__":
     unittest.main()

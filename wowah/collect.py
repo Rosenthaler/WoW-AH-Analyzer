@@ -10,6 +10,7 @@ import sys
 from . import items, static_check, storage
 from .blizzard import ApiError, Blizzard
 from .config import Config
+from .suffixes import suffix_of
 
 TIME_LEFT_SOLD = {"VERY_LONG", "LONG"}  # disappearing before expiry => sold (or cancelled)
 
@@ -122,9 +123,11 @@ def discover(api, cfg, state):
 # Snapshot -> per-item stats
 # --------------------------------------------------------------------------
 def item_key(item):
-    # Keyed by item id only. Bonus lists split one item into thousands of
-    # variants (29k keys from ~300k auctions), which made history too big.
-    return str(item["id"])
+    """Item id, plus the random suffix for gear like "... of the Owl" (their
+    prices differ hugely). Other bonus lists are ignored: keying by all of
+    them split items into ~29k keys and made the history too big."""
+    suffix = suffix_of(item.get("bonus_lists"))
+    return f"{item['id']}:{suffix}" if suffix else str(item["id"])
 
 
 def flatten(auctions_json, commodities_json):

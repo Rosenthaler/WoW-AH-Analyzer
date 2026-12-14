@@ -148,13 +148,32 @@ local function bestTime(d, which)
   return text
 end
 
-local function addLines(tooltip, itemID, count)
+-- Random-suffix gear ("... of the Owl") has its own prices, stored under
+-- "itemID:bonusID". The suffix is one of the bonus IDs in the item link:
+-- item:id:enchant:gem1:gem2:gem3:gem4:suffix:unique:level:spec:mods:context:numBonus:bonus1:...
+local function variantKey(itemID, link)
+  local sfx = WoWAH_Data and WoWAH_Data.sfx
+  local str = sfx and link and link:match("item:([%-%d:]*)")
+  if not str then return nil end
+  local f = {}
+  for v in (str .. ":"):gmatch("([^:]*):") do f[#f + 1] = tonumber(v) end
+  local n = f[13] or 0
+  for i = 14, 13 + n do
+    if f[i] and sfx[f[i]] then return itemID .. ":" .. f[i] end
+  end
+  return nil
+end
+
+local function addLines(tooltip, itemID, count, link)
   if WoWAHTooltipDB.off or not itemID then return end
   local items = WoWAH_Data and WoWAH_Data.items
-  local d = items and items[itemID]
+  if not link and tooltip.GetItem then link = select(2, tooltip:GetItem()) end
+  local vkey = variantKey(itemID, link)
+  local d = items and ((vkey and items[vkey]) or items[itemID])
   if not d then return end
-  if tooltip.wowahShown == itemID then return end  -- some hooks fire twice
-  tooltip.wowahShown = itemID
+  local shownKey = vkey or itemID
+  if tooltip.wowahShown == shownKey then return end  -- some hooks fire twice
+  tooltip.wowahShown = shownKey
   local cut = (WoWAH_Data and WoWAH_Data.cut) or 0.05
   local short = WoWAHTooltipDB.short and not IsShiftKeyDown()
 

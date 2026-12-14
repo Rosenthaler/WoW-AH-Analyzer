@@ -9,7 +9,7 @@ import sys
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
-from . import addon_export, disenchant, storage
+from . import addon_export, disenchant, storage, suffixes
 from .config import Config
 from .collect import SALES_VERSION
 from .wowhead import PROFESSIONS
@@ -379,9 +379,7 @@ def add_disenchant(items, names, snapshot, cut, deals):
     prices = {m: by_id[m]["market"] for m in disenchant.MATERIALS if m in by_id and by_id[m].get("market")}
     liquid = {m for m in disenchant.MATERIALS if m in by_id and by_id[m]["sold_per_day"] >= MIN_SOLD_PER_DAY}
     existing = {d["key"]: i for i, d in enumerate(deals)}
-    for it in items:
-        if ":" in it["key"]:
-            continue
+    for it in items:  # random-suffix variants disenchant like their base item
         results = disenchant.outcomes(names.get(str(it["id"]), {}))
         if not results:
             continue
@@ -466,8 +464,13 @@ def build(cfg):
     sales_days = len(sale_stamps) / 24 if len(sale_stamps) >= MIN_HOURS else 0
     last_rows = {r["item"]: r for r in hourly if r["ts"] == last_ts}
 
+    # Since random suffixes are kept apart, an item's old combined history
+    # (all suffixes mixed) is dropped once its variants are tracked.
+    split = {k.split(":")[0] for k in by_item if ":" in k}
     items = []
     for key, rows in by_item.items():
+        if key in split and key not in last_rows:
+            continue
         base = key.split(":")[0]
         meta = names.get(base, {})
         # Only Wowhead's check ("whx") says whether a vendor really sells the item.
@@ -476,9 +479,9 @@ def build(cfg):
         if not info:
             continue
         info["id"] = int(base)
-        info["name"] = meta.get("name") or f"Item {base}"
+        info["name"] = suffixes.name(meta.get("name") or f"Item {base}", key)
         if ":" in key:
-            info["name"] += f" (variant {key.split(':', 1)[1]})"
+            info["base_name"] = meta.get("name")
         info["quality"] = meta.get("quality")
         info["vendor"] = meta.get("vendor") if info.pop("vendor_ok") else None
         vendor_buy = info["vendor_buy"]  # dropped when the vendor's stock is limited

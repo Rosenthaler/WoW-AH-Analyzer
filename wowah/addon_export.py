@@ -95,9 +95,9 @@ def write(path, items, deals, sells, cut, snapshot_ts, generated_ts, house):
         f"  cut = {lua_val(float(cut))},",
         "  items = {",
     ]
-    templates, mats = {}, set()
-    for it in sorted(items, key=lambda it: it["id"]):
-        if ":" in it["key"] or not it.get("market"):
+    templates, mats, sfx = {}, set(), set()
+    for it in sorted(items, key=lambda it: (it["id"], it["key"])):
+        if not it.get("market"):
             continue
         de_index = None
         if it.get("de"):
@@ -105,7 +105,11 @@ def write(path, items, deals, sells, cut, snapshot_ts, generated_ts, house):
             de_index = templates.setdefault(tpl, len(templates) + 1)  # Lua lists start at 1
             mats.update(x[0] for x in it["de"])
         row = item_row(it, deals_by.get(it["key"]), sells_by.get(it["key"]), cut, de_index)
-        lines.append(f"    [{it['id']}]={{{','.join(lua_val(v) for v in row)}}},")
+        if ":" in it["key"]:  # random suffix: looked up by "itemID:bonusID"
+            sfx.add(int(it["key"].split(":", 1)[1]))
+            lines.append(f"    [{lua_val(it['key'])}]={{{','.join(lua_val(v) for v in row)}}},")
+        else:
+            lines.append(f"    [{it['id']}]={{{','.join(lua_val(v) for v in row)}}},")
     count = len(lines) - 7
     lines += ["  },", "  de = {"]
     for tpl in sorted(templates, key=templates.get):
@@ -115,7 +119,7 @@ def write(path, items, deals, sells, cut, snapshot_ts, generated_ts, house):
     for m in sorted(mats):
         name = disenchant.MATERIALS.get(m) or by_id.get(m, {}).get("name")
         lines.append(f"    [{m}]={{{lua_val(name)},{lua_val(by_id.get(m, {}).get('market'))}}},")
-    lines += ["  },", "}", ""]
+    lines += ["  },", "  sfx = {" + ",".join(f"[{b}]=true" for b in sorted(sfx)) + "},", "}", ""]
     os.makedirs(os.path.dirname(path), exist_ok=True)
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8", newline="\n") as f:
