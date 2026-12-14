@@ -9,7 +9,15 @@
 
 local R -- WoWAH_Recipes, set at login
 -- WoW Forever runs a modern client where some old globals are gone.
-local GetItemInfo = GetItemInfo or (C_Item and C_Item.GetItemInfo)
+-- On Forever the global GetItemInfo exists but throws, so try C_Item first, inside pcall.
+local function itemNameFromGame(id)
+  for _, fn in ipairs({ C_Item and C_Item.GetItemInfo or false, GetItemInfo or false }) do
+    if fn then
+      local ok, name = pcall(fn, id)
+      if ok and name then return name end
+    end
+  end
+end
 local Prof = {}
 WoWAHProf = Prof
 
@@ -82,7 +90,7 @@ end
 
 local function itemName(id)
   local info = R.items[id]
-  local name = info and info[1] or (GetItemInfo and GetItemInfo(id)) or ("Item " .. id)
+  local name = info and info[1] or itemNameFromGame(id) or ("Item " .. id)
   local q = info and info[2] or 1
   return string.format("|cff%s%s|r", QCOLOR[q] or "ffffff", name), name
 end

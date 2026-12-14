@@ -42,8 +42,8 @@ tinsert = table.insert
 math.atan2 = math.atan2 or math.atan
 function UnitName() return "Tester" end
 function GetRealmName() return "Realm" end
-GetItemInfo = nil
-C_Item = { GetItemInfo = function() return nil end }
+function GetItemInfo() error("attempt to call a nil value") end  -- throws on Forever
+C_Item = { GetItemInfo = function(id) if id == 777 then return "Game Item" end end }
 function time() return os.time() end
 function GetCursorPosition() return 0, 0 end
 SKILLS = { { "Alchemy", false, nil, 1, nil, nil, 300 } }
@@ -120,6 +120,9 @@ class ProfessionsTest(unittest.TestCase):
         self.assertIn("Stormwind", text)
         self.assertIn("Ogre", text)
         self.assertIn("På AH", text)
+
+    def test_item_name_from_game_never_throws(self):
+        self.assertIn("Game Item", self.lua.eval("(WoWAHProf:MatsText({0,0,0,0,0,0,0,1,'',0,0,1,{777,1,778,1}}))"))
 
     def test_window_builds_and_refreshes(self):
         self.lua.execute("WoWAHProf:Toggle()")
