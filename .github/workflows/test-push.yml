@@ -1,0 +1,28 @@
+name: Test push to phone
+
+on:
+  workflow_dispatch:
+
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    env:
+      NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Send a test message
+        run: |
+          python - <<'PY'
+          import os, sys
+          from wowah import alerts
+          topic = os.environ.get("NTFY_TOPIC", "").strip()
+          if not topic:
+              sys.exit("NTFY_TOPIC secret is not set")
+          ok = alerts.send(topic, {"key": "13468", "title": "Test fra AH-analyzer",
+                                   "body": "Alarmerne virker. Du får en besked som denne, når en vare på din watchlist når din pris."})
+          print("sent" if ok else "failed")
+          sys.exit(0 if ok else 1)
+          PY
