@@ -330,6 +330,265 @@ local function status()
     WoWAHTooltipDB.short and "Kort visning (/ahtt lang, eller hold Shift)." or "Fuld visning (/ahtt kort)."))
 end
 
+-- ===================================================================
+-- Auction House panel: the dashboard's lists next to the AH window.
+-- Click a row to search for the item on the AH (Auctionator's shopping
+-- search when it is installed, otherwise Blizzard's own search).
+-- ===================================================================
+local Panel = {}
+local ROWS, ROW_H, WIDTH = 16, 20, 560
+local SELL_TO = { "AH", "Vendor", "DE" }
+local QCOLOR = { [0] = "9d9d9d", "ffffff", "1eff00", "0070dd", "a335ee", "ff8000" }
+
+local function qname(row)
+  return string.format("|cff%s%s|r", QCOLOR[row[3] or 1] or "ffffff", row[2] or "?")
+end
+
+local function short(copper)
+  if not copper then return "–" end
+  return money(copper)
+end
+
+local function deSkillOk(row)
+  local skill = WoWAHTooltipDB.enchanting
+  return not (skill and row[9] and row[9] > skill)
+end
+
+-- Columns after the name: { header, width, function(row) -> text }
+local TABS = {
+  { key = "buy", title = "Køb nu", hint = "Billigere end normalt: køb og sælg igen.",
+    cols = { { "Antal", 50, function(r) return r[4] end },
+             { "Betal højst", 100, function(r) return short(r[5]) end },
+             { "Profit i alt", 110, function(r) return "|cff33ff33" .. short(r[6]) .. "|r" end },
+             { "Sælg til", 60, function(r) return SELL_TO[r[8]] or "AH" end } } },
+  { key = "sell", title = "Sælg nu", hint = "Dyrere end normalt lige nu: sælg hvis du har dem.",
+    cols = { { "Billigst nu", 100, function(r) return short(r[4]) end },
+             { "Normalpris", 100, function(r) return short(r[5]) end },
+             { "Over normal", 80, function(r) return "|cffffd919+" .. (r[6] or 0) .. "%|r" end } } },
+  { key = "flip", title = "Flip", hint = "Køb under, sælg over: stor afstand og godt salg.",
+    cols = { { "Køb under", 100, function(r) return short(r[4]) end },
+             { "Sælg over", 100, function(r) return short(r[5]) end },
+             { "Margin", 90, function(r) return "|cff33ff33" .. short(r[6]) .. "|r" end },
+             { "Salg/dag", 50, function(r) return r[7] and string.format("%.0f", r[7]) or "–" end } } },
+  { key = "de", title = "Disenchant", hint = "Køb, disenchant og sælg materialerne på AH.",
+    filter = deSkillOk,
+    cols = { { "Antal", 50, function(r) return r[4] end },
+             { "Betal højst", 100, function(r) return short(r[5]) end },
+             { "Profit i alt", 110, function(r) return "|cff33ff33" .. short(r[6]) .. "|r" end },
+             { "Ench.", 50, function(r) return r[9] or "–" end } } },
+}
+
+local function ahFrame()
+  if AuctionHouseFrame and AuctionHouseFrame:IsShown() then return AuctionHouseFrame end
+  if AuctionFrame and AuctionFrame:IsShown() then return AuctionFrame end
+end
+
+local function searchAH(name)
+  if not name then return end
+  local api = Auctionator and Auctionator.API and Auctionator.API.v1
+  if api and api.MultiSearchExact and pcall(api.MultiSearchExact, "WoWAHTooltip", { name }) then
+    return
+  end
+  if AuctionHouseFrame and AuctionHouseFrame:IsShown() and AuctionHouseFrame.SearchBar then
+    if AuctionHouseFrame.SetDisplayMode and AuctionHouseFrameDisplayMode then
+      pcall(AuctionHouseFrame.SetDisplayMode, AuctionHouseFrame, AuctionHouseFrameDisplayMode.Buy)
+    end
+    AuctionHouseFrame.SearchBar.SearchBox:SetText(name)
+    AuctionHouseFrame.SearchBar:StartSearch()
+  elseif BrowseName and AuctionFrameBrowse_Search then
+    BrowseName:SetText(name)
+    AuctionFrameBrowse_Search()
+  end
+end
+
+function Panel:Rows()
+  local tab = TABS[self.tab]
+  local lists = WoWAH_Data and WoWAH_Data.lists
+  local all = (lists and lists[tab.key]) or {}
+  if not tab.filter then return all end
+  local out = {}
+  for _, r in ipairs(all) do
+    if tab.filter(r) then out[#out + 1] = r end
+  end
+  return out
+end
+
+function Panel:Refresh()
+  local f, tab = self.frame, TABS[self.tab]
+  for i, b in ipairs(f.tabs) do
+    if i == self.tab then b:LockHighlight() else b:UnlockHighlight() end
+  end
+  -- Headers
+  local x = 200
+  for i = 1, 4 do
+    local col, h = tab.cols[i], f.headers[i]
+    if col then
+      h:SetText(col[1]); h:SetWidth(col[2]); h:ClearAllPoints(); h:SetPoint("TOPLEFT", f, "TOPLEFT", 12 + x, -58); h:Show()
+      x = x + col[2]
+    else
+      h:Hide()
+    end
+  end
+  local rows = self:Rows()
+  local maxOffset = math.max(0, #rows - ROWS)
+  self.offset = math.min(self.offset or 0, maxOffset)
+  for i, line in ipairs(f.lines) do
+    local r = rows[self.offset + i]
+    line.row = r
+    if r then
+      line.name:SetText(qname(r))
+      local cx = 200
+      for c = 1, 4 do
+        local col, cell = tab.cols[c], line.cells[c]
+        if col then
+          cell:SetText(col[3](r)); cell:SetWidth(col[2]); cell:ClearAllPoints()
+          cell:SetPoint("LEFT", line, "LEFT", cx, 0); cell:Show()
+          cx = cx + col[2]
+        else
+          cell:Hide()
+        end
+      end
+      line:Show()
+    else
+      line:Hide()
+    end
+  end
+  local age = ageText()
+  local extra = ""
+  if tab.key == "de" then
+    extra = WoWAHTooltipDB.enchanting and string.format("  Ench. %d (/ahtt enchant)", WoWAHTooltipDB.enchanting)
+      or "  Alle levels (/ahtt enchant 81 filtrerer)"
+  end
+  if #rows == 0 then
+    f.footer:SetText(tab.hint .. "\nIngen lige nu. Data " .. age .. "." .. extra)
+  else
+    f.footer:SetText(string.format("%s\n%d-%d af %d. Klik = søg på AH, scroll for flere. Data %s.%s", tab.hint,
+      self.offset + 1, math.min(self.offset + ROWS, #rows), #rows, age, extra))
+  end
+end
+
+function Panel:Create()
+  local f = CreateFrame("Frame", "WoWAHPanelFrame", UIParent, "BasicFrameTemplateWithInset")
+  f:SetSize(WIDTH, 100 + ROWS * ROW_H)
+  f:SetFrameStrata("HIGH")
+  f:EnableMouse(true)
+  f:SetMovable(true)
+  f:RegisterForDrag("LeftButton")
+  f:SetScript("OnDragStart", f.StartMoving)
+  f:SetScript("OnDragStop", f.StopMovingOrSizing)
+  if f.CloseButton then
+    f.CloseButton:HookScript("OnClick", function() WoWAHTooltipDB.panelHidden = true end)
+  end
+  local title = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+  title:SetPoint("TOP", f, "TOP", 0, -5)
+  title:SetText("AH-analyse")
+
+  f.tabs = {}
+  for i, tab in ipairs(TABS) do
+    local b = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+    b:SetSize(100, 22)
+    b:SetPoint("TOPLEFT", f, "TOPLEFT", 12 + (i - 1) * 104, -28)
+    b:SetText(tab.title)
+    b:SetScript("OnClick", function() Panel.tab = i; Panel.offset = 0; WoWAHTooltipDB.panelTab = i; Panel:Refresh() end)
+    f.tabs[i] = b
+  end
+
+  local nameHead = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+  nameHead:SetPoint("TOPLEFT", f, "TOPLEFT", 16, -58)
+  nameHead:SetText("Vare")
+  f.headers = {}
+  for i = 1, 4 do
+    local h = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    h:SetJustifyH("RIGHT")
+    f.headers[i] = h
+  end
+
+  f.lines = {}
+  for i = 1, ROWS do
+    local line = CreateFrame("Button", nil, f)
+    line:SetSize(WIDTH - 24, ROW_H)
+    line:SetPoint("TOPLEFT", f, "TOPLEFT", 12, -72 - (i - 1) * ROW_H)
+    line:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
+    line.name = line:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    line.name:SetPoint("LEFT", line, "LEFT", 4, 0)
+    line.name:SetWidth(192)
+    line.name:SetJustifyH("LEFT")
+    line.name:SetWordWrap(false)
+    line.cells = {}
+    for c = 1, 4 do
+      local cell = line:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+      cell:SetJustifyH("RIGHT")
+      line.cells[c] = cell
+    end
+    line:SetScript("OnClick", function(self) if self.row then searchAH(self.row[2]) end end)
+    line:SetScript("OnEnter", function(self)
+      local id = self.row and tonumber(tostring(self.row[1]):match("^(%d+)"))
+      if id then
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetHyperlink("item:" .. id)
+        GameTooltip:Show()
+      end
+    end)
+    line:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    f.lines[i] = line
+  end
+
+  f.footer = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+  f.footer:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 14, 10)
+  f.footer:SetWidth(WIDTH - 28)
+  f.footer:SetJustifyH("LEFT")
+
+  f:EnableMouseWheel(true)
+  f:SetScript("OnMouseWheel", function(_, delta)
+    Panel.offset = math.max(0, (Panel.offset or 0) - delta * 3)
+    Panel:Refresh()
+  end)
+  self.frame = f
+end
+
+function Panel:Show()
+  if not self.frame then self:Create() end
+  self.tab = WoWAHTooltipDB.panelTab or self.tab or 1
+  if not TABS[self.tab] then self.tab = 1 end
+  local ah = ahFrame()
+  self.frame:ClearAllPoints()
+  if ah then
+    self.frame:SetPoint("TOPLEFT", ah, "TOPRIGHT", 4, 0)
+  else
+    self.frame:SetPoint("CENTER")
+  end
+  self.frame:Show()
+  self:Refresh()
+end
+
+function Panel:Hide()
+  if self.frame then self.frame:Hide() end
+end
+
+function Panel:Toggle()
+  if self.frame and self.frame:IsShown() then
+    WoWAHTooltipDB.panelHidden = true
+    self:Hide()
+  else
+    WoWAHTooltipDB.panelHidden = nil
+    self:Show()
+  end
+end
+
+local ahEvents = CreateFrame("Frame")
+ahEvents:RegisterEvent("AUCTION_HOUSE_SHOW")
+ahEvents:RegisterEvent("AUCTION_HOUSE_CLOSED")
+ahEvents:SetScript("OnEvent", function(_, event)
+  if event == "AUCTION_HOUSE_SHOW" then
+    if not WoWAHTooltipDB.panelHidden then
+      -- The AH frame is shown right after the event; anchor once it is.
+      if C_Timer and C_Timer.After then C_Timer.After(0, function() Panel:Show() end) else Panel:Show() end
+    end
+  else
+    Panel:Hide()
+  end
+end)
+
 SLASH_WOWAHTOOLTIP1 = "/ahtt"
 SlashCmdList.WOWAHTOOLTIP = function(msg)
   msg = (msg or ""):lower():match("^%s*(.-)%s*$")
@@ -342,6 +601,10 @@ SlashCmdList.WOWAHTOOLTIP = function(msg)
     WoWAHTooltipDB.enchanting = n
     print(n and string.format("|cff66ccffAH Tooltip:|r enchanting sat til %d. Items der kræver mere, får ikke DISENCHANT.", n)
       or "|cff66ccffAH Tooltip:|r enchanting-filter slået fra (alle items kan få DISENCHANT).")
+    if Panel.frame and Panel.frame:IsShown() then Panel:Refresh() end
+  elseif msg == "panel" then
+    Panel:Toggle()
+    return
   elseif msg == "kort" then
     WoWAHTooltipDB.short = true
   elseif msg == "lang" then

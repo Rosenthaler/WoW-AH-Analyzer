@@ -86,6 +86,10 @@ Faste data holdes opdateret af collectoren: vendorpriser, opskrifter og Forevers
 tjekkes på Wowhead hver uge, navne og tooltips hentes igen hver 30. dag, og en gang om ugen sammenlignes
 disenchant-tabellen med WoW Forever-guiden. Ændrer den sig, opretter collectoren et GitHub-issue (du får en mail).
 
+Når du åbner auktionshuset, kommer et panel frem ved siden af med fanerne **Køb nu**, **Sælg nu**, **Flip** og
+**Disenchant** (samme lister som dashboardet, højst 150 pr. fane). Klik på en vare for at søge efter den på AH
+(Auctionators søgning hvis den er installeret). Scroll for flere. `/ahtt panel` viser eller skjuler panelet.
+
 Sync-scriptet holder også selve addonens kode opdateret fra dashboardet (`addon/` på GitHub Pages).
 Ny kode bruges efter `/reload`.
 

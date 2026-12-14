@@ -83,7 +83,49 @@ def item_row(it, deal, sell, cut, de_index=None):
     return row
 
 
-def write(path, items, deals, sells, cut, snapshot_ts, generated_ts, house):
+SELL_TO = {"ah": 1, "vendor": 2, "disenchant": 3}
+LIST_MAX = 150
+
+
+def list_lines(items, deals, sells, flips, de_buys):
+    """The recommendation lists for the addon's Auction House panel.
+
+    Each row starts with the item key (id, or "id:bonus" for random-suffix
+    gear), its name and quality, then the numbers that list shows:
+      buy  = qty, pay at most (per unit), profit in total, roi %, sell to (1 AH, 2 vendor, 3 disenchant)
+      sell = cheapest now, normal price, % over normal
+      flip = buy below, sell above, margin per unit after the cut, sold per day
+      de   = qty, pay at most, profit in total, roi %, enchanting skill needed
+    """
+    by_key = {it["key"]: it for it in items}
+
+    def key(k):
+        return int(k) if k.isdigit() else k
+
+    def rows(name, entries, fields):
+        out = [f"    {name} = {{"]
+        for e in entries[:LIST_MAX]:
+            it = by_key.get(e["key"])
+            if not it:
+                continue
+            vals = [key(e["key"]), it.get("name"), it.get("quality")] + fields(e, it)
+            out.append("      {" + ",".join(lua_val(v) for v in vals) + "},")
+        out.append("    },")
+        return out
+
+    pct = lambda x: None if x is None else int(round(x * 100))  # noqa: E731
+    out = ["  lists = {"]
+    out += rows("buy", deals, lambda e, it: [e["suggest_qty"], e.get("limit"), e["profit_total"], pct(e.get("roi")),
+                                              SELL_TO.get(e.get("sell_to"), 1)])
+    out += rows("sell", sells, lambda e, it: [it.get("cur_min"), it.get("market"), pct(e["premium"])])
+    out += rows("flip", flips, lambda e, it: [it.get("buy_below"), it.get("sell_above"), e["spread"], it.get("sold_per_day")])
+    out += rows("de", [d for d in de_buys if d.get("mats_ok")],
+                lambda e, it: [e["suggest_qty"], e["limit"], e["profit_total"], pct(e["roi"]), e.get("skill")])
+    out.append("  },")
+    return out
+
+
+def write(path, items, deals, sells, cut, snapshot_ts, generated_ts, house, flips=(), de_buys=()):
     deals_by = {d["key"]: d for d in deals}
     sells_by = {s["key"]: s for s in sells}
     by_id = {it["id"]: it for it in items if ":" not in it["key"]}
@@ -120,7 +162,9 @@ def write(path, items, deals, sells, cut, snapshot_ts, generated_ts, house):
     for m in sorted(mats):
         name = disenchant.MATERIALS.get(m) or by_id.get(m, {}).get("name")
         lines.append(f"    [{m}]={{{lua_val(name)},{lua_val(by_id.get(m, {}).get('market'))}}},")
-    lines += ["  },", "  sfx = {" + ",".join(f"[{b}]=true" for b in sorted(sfx)) + "},", "}", ""]
+    lines += ["  },", "  sfx = {" + ",".join(f"[{b}]=true" for b in sorted(sfx)) + "},"]
+    lines += list_lines(items, deals, sells, flips, de_buys)
+    lines += ["}", ""]
     os.makedirs(os.path.dirname(path), exist_ok=True)
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8", newline="\n") as f:
