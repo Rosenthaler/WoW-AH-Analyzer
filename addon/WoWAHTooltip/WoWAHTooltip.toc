@@ -2,7 +2,7 @@
 ## Title: WoW AH Tooltip
 ## Notes: Viser AH-priser og køb/salg-anbefalinger fra WoW-AH-Analyzer i tooltippen.
 ## Author: Daniel
-## Version: 1.3
+## Version: 1.4
 ## SavedVariables: WoWAHTooltipDB
 
 Data.lua

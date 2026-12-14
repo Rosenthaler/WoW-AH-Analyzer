@@ -73,6 +73,13 @@ været over grænsen igen, eller når den falder yderligere 10 %.
 
 Uden `NTFY_TOPIC` står alarmerne kun i kørslens log.
 
+Du kan også tilføje varer fra spillet: fanen **Watchlist** i AH-panelet (*Tilføj vare*, eller højreklik en vare i de
+andre faner, eller `/ahtt watch Black Lotus 80g`). Efter `/reload` eller logout sender sync-scriptet listen til en
+markeret sektion nederst i `watchlist.txt` (resten af filen røres ikke). Det kræver én gang et GitHub-token:
+GitHub → Settings → Developer settings → Fine-grained tokens, kun dette repository, *Contents: Read and write*.
+Kør `powershell -ExecutionPolicy Bypass -File "...\AddOns\WoWAHTooltip\sync\sync.ps1" -SetToken` og indsæt det.
+Tokenet gemmes krypteret for din Windows-bruger i `%LOCALAPPDATA%\WoWAHTooltip`.
+
 ## Addon: priser i spillets tooltip
 
 `addon/WoWAHTooltip` er en addon til WoW Forever (Interface 16001), der viser normalpris, billigste pris nu,
@@ -114,6 +121,11 @@ Derudover:
 - **Cancel**: dine aktive auktioner. *Scan* finder dem, der er underbudt, *Annuller næste* annullerer én pr. klik.
 - **Regnskab**: køb og salg fra AH-posten (gemmes når du åbner postkassen), resultat pr. vare og netto for
   i dag, 7 og 30 dage. `/ahtt panel` viser eller skjuler panelet.
+- **Watchlist**: dine telefon-alarmer (se ovenfor). Højreklik fjerner en vare.
+
+*Hent nye priser* øverst i panelet indlæser de nyeste data fra sync-scriptet (spillet kan kun læse nye filer ved
+reload, så knappen er det samme som `/reload`). Titlen viser hvor gamle dataene er. *Scan hele AH* på Sniper-fanen
+opdaterer desuden "billigst nu" og antal til salg i tooltips og faner uden reload.
 
 Ved postkassen kommer et lille vindue: *Åbn al AH-post* tager penge og varer fra alle AH-breve (og gemmer dem i
 regnskabet først), og *Handelsvarer til <alt>* lægger op til 12 handelsvarer i et brev til din alt (`/ahtt alt Navn`),

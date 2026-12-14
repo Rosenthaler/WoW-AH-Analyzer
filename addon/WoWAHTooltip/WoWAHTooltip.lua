@@ -661,7 +661,200 @@ local mailEvents = CreateFrame("Frame")
 mailEvents:RegisterEvent("MAIL_INBOX_UPDATE")
 mailEvents:SetScript("OnEvent", function() Trade:ReadMail() end)
 
-local ROWS, ROW_H, WIDTH = 16, 20, 710
+-- ---------- Watchlist (phone alarms) ----------
+-- Stored in WoWAHTooltipDB.watch. WoWAHTooltipDB.watchLines holds the same
+-- list as watchlist.txt lines; the sync script on the PC copies them to the
+-- repository (SavedVariables are written on /reload and logout).
+local Watch = {}
+
+local function parseMoney(text)
+  local t = (text or ""):lower():gsub("%s+", "")
+  if t == "" then return nil end
+  if t:match("^%d+%.?%d*$") then return math.floor(tonumber(t) * 10000 + 0.5) end
+  if (t:gsub("%d+[gsc]", "")) ~= "" then return nil end
+  local g, s, c = t:match("(%d+)g"), t:match("(%d+)s"), t:match("(%d+)c")
+  return (tonumber(g) or 0) * 10000 + (tonumber(s) or 0) * 100 + (tonumber(c) or 0)
+end
+
+local function plainMoney(copper)
+  local g, s, c = math.floor(copper / 10000), math.floor(copper / 100) % 100, copper % 100
+  local out = (g > 0 and (g .. "g") or "") .. (s > 0 and (s .. "s") or "") .. ((c > 0 and g == 0) and (c .. "c") or "")
+  return out ~= "" and out or "1c"
+end
+
+function Watch:List()
+  WoWAHTooltipDB.watch = WoWAHTooltipDB.watch or {}
+  return WoWAHTooltipDB.watch
+end
+
+-- watchlist.txt lines: "13468 80g x20  # Black Lotus"
+function Watch:Save()
+  local lines = {}
+  for _, w in ipairs(self:List()) do
+    local line = w.item .. " " .. plainMoney(w.price) .. ((w.qty or 1) > 1 and (" x" .. w.qty) or "")
+    if w.item ~= w.name then line = line .. "  # " .. w.name end
+    lines[#lines + 1] = line
+  end
+  WoWAHTooltipDB.watchLines = lines
+  WoWAHTooltipDB.watchAt = time()
+end
+
+-- "Black Lotus 80g", "13468 1g 50s x20" or a shift-clicked item link plus a price.
+function Watch:Parse(text)
+  text = (text or ""):gsub("^%s+", ""):gsub("%s+$", "")
+  local key, name
+  local link = text:match("|H(item:[^|]+)|h")
+  if link then
+    local id = tonumber(link:match("^item:(%d+)"))
+    name = text:match("|h%[(.-)%]|h")
+    key = id and (variantKey(id, link) or tostring(id))
+    text = text:gsub("|c%x+|H.-|h.-|h|r", ""):gsub("|H.-|h.-|h", "")
+  end
+  local words = {}
+  for w in text:gmatch("%S+") do words[#words + 1] = w end
+  local qty = 1
+  if #words > 0 and words[#words]:lower():match("^x%d+$") then
+    qty = tonumber(words[#words]:sub(2)); table.remove(words)
+  end
+  -- The price is the last one or two words ("1g 50s").
+  local price, used = nil, 0
+  for n = math.min(3, #words), 1, -1 do
+    local p = parseMoney(table.concat(words, "", #words - n + 1, #words))
+    if p and p > 0 and (key or #words > n) then price, used = p, n; break end
+  end
+  if not price then return nil, "Skriv en pris, fx 80g eller 1g 50s." end
+  for _ = 1, used do table.remove(words) end
+  if not key then
+    local rest = table.concat(words, " ")
+    if rest == "" then return nil, "Skriv navnet på varen (eller shift-klik den)." end
+    if rest:match("^%d+:?%d*$") then
+      key = rest
+      name = GetItemInfo(tonumber(rest:match("^(%d+)"))) or ("Item " .. rest)
+    else
+      local _, cachedLink = GetItemInfo(rest)
+      local id = cachedLink and tonumber(cachedLink:match("item:(%d+)"))
+      key, name = id and tostring(id) or rest, rest
+    end
+  end
+  return { item = key, name = name or key, price = price, qty = qty }
+end
+
+function Watch:Add(text)
+  local w, err = self:Parse(text)
+  if not w then
+    print("|cff66ccffAH Tooltip:|r " .. err)
+    return false
+  end
+  local list = self:List()
+  for i, old in ipairs(list) do
+    if old.item == w.item then table.remove(list, i); break end
+  end
+  list[#list + 1] = w
+  self:Save()
+  print(string.format("|cff66ccffAH Tooltip:|r %s er på watchlist: besked når den er til salg til %s%s. "
+    .. "Den når telefon-alarmerne efter /reload eller logout.",
+    w.name, money(w.price), (w.qty or 1) > 1 and (" (mindst " .. w.qty .. " stk.)") or ""))
+  return true
+end
+
+function Watch:Remove(item)
+  local list = self:List()
+  for i, w in ipairs(list) do
+    if w.item == item then
+      table.remove(list, i)
+      self:Save()
+      print("|cff66ccffAH Tooltip:|r Fjernet fra watchlist: " .. w.name)
+      return true
+    end
+  end
+  return false
+end
+
+function Watch:Find(itemID, vkey)
+  for _, w in ipairs(self:List()) do
+    if w.item == vkey or w.item == tostring(itemID) then return w end
+  end
+end
+
+-- A sensible starting price for an item: the analysis' buy limit, else 80 % of normal.
+function Watch:Suggest(key)
+  local items = WoWAH_Data and WoWAH_Data.items
+  local id = tonumber(tostring(key):match("^(%d+)"))
+  local d = items and (items[key] or items[id])
+  if not d then return nil end
+  return d[BUY_BELOW] or (d[MARKET] and math.floor(d[MARKET] * 0.8))
+end
+
+function Watch:Rows()
+  local items = WoWAH_Data and WoWAH_Data.items
+  local rows = {}
+  for _, w in ipairs(self:List()) do
+    local id = tonumber(w.item:match("^(%d+)"))
+    local d = items and (items[w.item] or (id and tostring(id) == w.item and items[id]))
+    local _, _, quality = id and GetItemInfo(id)
+    rows[#rows + 1] = { w.item, w.name, quality or 1, w = w, d = d }
+  end
+  return rows
+end
+
+StaticPopupDialogs.WOWAH_WATCH_ADD = {
+  text = "Tilføj til watchlist (telefon-alarm):\nnavn eller shift-klik varen, maks-pris og evt. antal\nfx  Black Lotus 80g   eller   Runecloth 45s x20",
+  button1 = ACCEPT or "OK",
+  button2 = CANCEL or "Annuller",
+  hasEditBox = true,
+  editBoxWidth = 320,
+  maxLetters = 200,
+  OnShow = function(self, data)
+    local box = self.editBox or self.EditBox
+    box:SetText(data or "")
+    box:SetFocus()
+    Watch.popupBox = box
+  end,
+  OnHide = function() Watch.popupBox = nil end,
+  OnAccept = function(self)
+    local box = self.editBox or self.EditBox
+    if Watch:Add(box:GetText()) and Panel.frame and Panel.frame:IsShown() then Panel:Refresh() end
+  end,
+  EditBoxOnEnterPressed = function(box)
+    local parent = box:GetParent()
+    if Watch:Add(box:GetText()) then
+      parent:Hide()
+      if Panel.frame and Panel.frame:IsShown() then Panel:Refresh() end
+    end
+  end,
+  EditBoxOnEscapePressed = function(box) box:GetParent():Hide() end,
+  timeout = 0,
+  whileDead = true,
+  hideOnEscape = true,
+}
+
+-- text: prefilled, e.g. "Black Lotus 80g".
+function Watch:Ask(text)
+  if StaticPopup_Show then StaticPopup_Show("WOWAH_WATCH_ADD", nil, nil, text) end
+end
+
+-- Prefill from a panel row (right-click).
+function Watch:AskRow(row)
+  if not row then return end
+  local key = tostring(row[1])
+  local price = self:Suggest(key) or row.unit or row[5]
+  local link = select(2, GetItemInfo(tonumber(key:match("^(%d+)")) or 0))
+  local label = key:find(":") and key or (row[2] or key)
+  self:Ask(label .. (price and (" " .. plainMoney(price)) or " "))
+end
+
+-- Shift-click an item (bags, AH, chat) while the box is open puts its link in the box.
+if hooksecurefunc and HandleModifiedItemClick then
+  hooksecurefunc("HandleModifiedItemClick", function(link)
+    local box = Watch.popupBox
+    if box and box:IsVisible() and link and IsModifiedClick and IsModifiedClick("CHATLINK") then
+      local price = Watch:Suggest(tostring(tonumber(link:match("item:(%d+)")) or ""))
+      box:SetText(link .. (price and (" " .. plainMoney(price)) or " "))
+    end
+  end)
+end
+
+local ROWS, ROW_H, WIDTH = 16, 20, 740
 local SELL_TO = { "AH", "Vendor", "DE" }
 local QCOLOR = { [0] = "9d9d9d", "ffffff", "1eff00", "0070dd", "a335ee", "ff8000" }
 
@@ -754,6 +947,18 @@ local TABS = {
              { "Resultat", 95, function(r)
                  if not r.result then return "|cff999999på lager|r" end
                  return (r.result >= 0 and "|cff33ff33" or "|cffff5555-") .. short(math.abs(r.result)) .. "|r" end } } },
+  { key = "watch", title = "Watchlist", hint = "Telefon-alarm når en vare er til salg til din pris. Højreklik en vare i de andre faner for at tilføje.",
+    rows = function() return Watch:Rows() end,
+    always = true,
+    buttons = { { "Tilføj vare", function() Watch:Ask("") end } },
+    onRightClick = function(r) Watch:Remove(r[1]); Panel:Refresh() end,
+    cols = { { "Maks pris", 100, function(r) return short(r.w.price) end },
+             { "Min. antal", 60, function(r) return (r.w.qty or 1) > 1 and r.w.qty or "1" end },
+             { "Billigst nu", 100, function(r) return r.d and short(r.d[CUR_MIN]) or "–" end },
+             { "Status", 100, function(r)
+                 local cur = r.d and r.d[CUR_MIN]
+                 if not cur then return "|cff999999ukendt|r" end
+                 return cur <= r.w.price and "|cff33ff33til din pris|r" or "|cff999999over grænsen|r" end } } },
 }
 
 local function ahFrame()
@@ -808,12 +1013,18 @@ function Trade:SnipeRead()
   local cut = WoWAH_Data.cut or 0.05
   local pct = (WoWAHTooltipDB.snipePct or 60) / 100
   local n = C_AuctionHouse.GetNumReplicateItems()
-  local found, i = {}, 0
+  local found, live, i = {}, {}, 0
   local function step()
     local stop = math.min(n, i + SNIPE_CHUNK)
     while i < stop do
       local name, _, count, quality, _, _, _, _, _, buyout, _, _, _, _, _, _, itemID = C_AuctionHouse.GetReplicateItemInfo(i)
       i = i + 1
+      if itemID and buyout and buyout > 0 then
+        local c = math.max(1, count or 1)
+        local l = live[itemID]
+        if not l then live[itemID] = { buyout / c, c }
+        else l[1] = math.min(l[1], buyout / c); l[2] = l[2] + c end
+      end
       local d = itemID and buyout and buyout > 0 and items[itemID]
       if d and d[MARKET] and d[FLAG] == nil then
         count = math.max(1, count or 1)
@@ -837,6 +1048,15 @@ function Trade:SnipeRead()
       table.sort(found, function(a, b) return a.profit > b.profit end)
       while #found > 200 do table.remove(found) end
       Trade.snipe.rows, Trade.snipe.at, Trade.snipe.busy = found, time(), false
+      -- The scan is the whole AH right now: use it for "cheapest now" in tooltips and tabs.
+      for id, d in pairs(items) do
+        if type(id) == "number" then
+          local l = live[id]
+          d[CUR_MIN] = l and math.floor(l[1] + 0.5) or nil
+          d[CUR_QTY] = l and l[2] or 0
+        end
+      end
+      WoWAH_Data.liveAt = time()
       print(string.format("|cff66ccffAH Tooltip:|r Fuld scan: %d auktioner tjekket, %d gode køb.", n, #found))
       if Panel.frame and Panel.frame:IsShown() then Panel:Refresh() end
     end
@@ -1062,12 +1282,15 @@ end
 
 function Panel:Refresh()
   local f, tab = self.frame, TABS[self.tab]
+  local liveMin = WoWAH_Data and WoWAH_Data.liveAt and math.floor((time() - WoWAH_Data.liveAt) / 60)
+  f.title:SetText("AH-analyse  |cff999999data " .. ageText()
+    .. (liveMin and string.format(", AH-scan for %d min siden", liveMin) or "") .. "|r")
   for i, b in ipairs(f.tabs) do
     if i == self.tab then b:LockHighlight() else b:UnlockHighlight() end
   end
   for i, b in ipairs(f.actions) do
     local spec = tab.buttons and tab.buttons[i]
-    if spec and hasModernAH() then b:SetText(spec[1]); b.click = spec[2]; b:Show() else b:Hide() end
+    if spec and (tab.always or hasModernAH()) then b:SetText(spec[1]); b.click = spec[2]; b:Show() else b:Hide() end
   end
   -- Headers
   local x = 200
@@ -1122,13 +1345,17 @@ function Panel:Refresh()
     local function net(days) local s, b = Trade:Totals(days); return (s - b >= 0 and "" or "-") .. short(math.abs(s - b)) end
     extra = string.format("\nNetto (salg minus køb): i dag %s, 7 dage %s, 30 dage %s", net(1), net(7), net(30))
   end
+  if tab.key == "watch" then
+    extra = "\nNår telefonen efter /reload eller logout (sync-scriptet sender listen til GitHub)."
+  end
   if (tab.key == "post" or tab.key == "cancel") and not hasModernAH() then
     f.footer:SetText("Post og Cancel virker kun med det nye auktionshus (C_AuctionHouse), som spillet ikke har her.")
   elseif #rows == 0 then
     f.footer:SetText(tab.hint .. "\nIngen lige nu. Data " .. age .. "." .. extra)
   else
-    f.footer:SetText(string.format("%s\n%d-%d af %d. Klik = søg på AH, scroll for flere. Data %s.%s", tab.hint,
-      self.offset + 1, math.min(self.offset + ROWS, #rows), #rows, age, extra))
+    f.footer:SetText(string.format("%s\n%d-%d af %d. Klik = søg på AH, %s, scroll for flere. Data %s.%s", tab.hint,
+      self.offset + 1, math.min(self.offset + ROWS, #rows), #rows,
+      tab.key == "watch" and "højreklik = fjern" or "højreklik = watchlist", age, extra))
   end
 end
 
@@ -1147,12 +1374,29 @@ function Panel:Create()
   local title = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
   title:SetPoint("TOP", f, "TOP", 0, -5)
   title:SetText("AH-analyse")
+  f.title = title
+
+  -- The game only reads Data.lua at login or /reload, so this reloads the UI.
+  local reload = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+  reload:SetSize(120, 18)
+  reload:SetPoint("TOPRIGHT", f, "TOPRIGHT", -28, -2)
+  reload:SetText("Hent nye priser")
+  reload:SetScript("OnClick", function() if ReloadUI then ReloadUI() end end)
+  reload:SetScript("OnEnter", function(self)
+    GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+    GameTooltip:AddLine("Hent nye priser")
+    GameTooltip:AddLine("Indlæser de nyeste data fra sync-scriptet (samme som /reload).", 1, 1, 1, true)
+    GameTooltip:AddLine("Sniper-fanens Scan hele AH opdaterer også \"billigst nu\" uden reload.", 1, 1, 1, true)
+    GameTooltip:Show()
+  end)
+  reload:SetScript("OnLeave", function() GameTooltip:Hide() end)
+  f.reload = reload
 
   f.tabs = {}
   for i, tab in ipairs(TABS) do
     local b = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
-    b:SetSize(74, 22)
-    b:SetPoint("TOPLEFT", f, "TOPLEFT", 10 + (i - 1) * 77, -28)
+    b:SetSize(70, 22)
+    b:SetPoint("TOPLEFT", f, "TOPLEFT", 10 + (i - 1) * 72, -28)
     b:SetText(tab.title)
     b:SetScript("OnClick", function()
       Panel.tab = i; Panel.offset = 0; WoWAHTooltipDB.panelTab = i
@@ -1189,9 +1433,14 @@ function Panel:Create()
       cell:SetJustifyH("RIGHT")
       line.cells[c] = cell
     end
-    line:SetScript("OnClick", function(self)
+    line:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    line:SetScript("OnClick", function(self, button)
       local tab = TABS[Panel.tab]
       if not self.row then return end
+      if button == "RightButton" then
+        if tab.onRightClick then tab.onRightClick(self.row) else Watch:AskRow(self.row) end
+        return
+      end
       if tab.onClick then tab.onClick(self.row) else searchAH(self.row[2]) end
     end)
     line:SetScript("OnEnter", function(self)
@@ -1277,7 +1526,8 @@ end)
 
 SLASH_WOWAHTOOLTIP1 = "/ahtt"
 SlashCmdList.WOWAHTOOLTIP = function(msg)
-  msg = (msg or ""):lower():match("^%s*(.-)%s*$")
+  local raw = (msg or ""):match("^%s*(.-)%s*$")
+  msg = raw:lower()
   if msg == "off" then
     WoWAHTooltipDB.off = true
   elseif msg == "on" then
@@ -1303,6 +1553,11 @@ SlashCmdList.WOWAHTOOLTIP = function(msg)
     return
   elseif msg == "fag mine" or msg == "fag" then
     WoWAHTooltipDB.allCrafts = nil
+    if Panel.frame and Panel.frame:IsShown() then Panel:Refresh() end
+    return
+  elseif msg:match("^watch") then
+    local rest = raw:match("^%a+%s+(.+)")
+    if rest then Watch:Add(rest) else Watch:Ask("") end
     if Panel.frame and Panel.frame:IsShown() then Panel:Refresh() end
     return
   elseif msg == "panel" then
