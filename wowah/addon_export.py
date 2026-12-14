@@ -87,7 +87,7 @@ SELL_TO = {"ah": 1, "vendor": 2, "disenchant": 3}
 LIST_MAX = 150
 
 
-def list_lines(items, deals, sells, flips, de_buys):
+def list_lines(items, deals, sells, flips, de_buys, crafts=(), reagents=None):
     """The recommendation lists for the addon's Auction House panel.
 
     Each row starts with the item key (id, or "id:bonus" for random-suffix
@@ -96,6 +96,8 @@ def list_lines(items, deals, sells, flips, de_buys):
       sell = cheapest now, normal price, % over normal
       flip = buy below, sell above, margin per unit after the cut, sold per day
       de   = qty, pay at most, profit in total, roi %, enchanting skill needed
+      craft = profession, skill level to learn (0 unknown), profit per craft, profit per day, number made,
+              then the materials as id, count, unit price, 1 if bought from a vendor else 0 (repeated)
     """
     by_key = {it["key"]: it for it in items}
 
@@ -121,11 +123,26 @@ def list_lines(items, deals, sells, flips, de_buys):
     out += rows("flip", flips, lambda e, it: [it.get("buy_below"), it.get("sell_above"), e["spread"], it.get("sold_per_day")])
     out += rows("de", [d for d in de_buys if d.get("mats_ok")],
                 lambda e, it: [e["suggest_qty"], e["limit"], e["profit_total"], pct(e["roi"]), e.get("skill")])
+    craft_rows = sorted(crafts, key=lambda c: -(c.get("profit_day") or 0))
+    # No nils inside a craft row (Lua's # needs that): 0 = unknown level / unknown price / from the AH.
+    out += rows("craft", craft_rows, lambda e, it: [e["skill"], e.get("learn") or 0, e["profit"], e.get("profit_day") or 0,
+                                                    e.get("n") or 1]
+                + [v for m in e["mats"] for v in (m[0], m[1], m[2] or 0, 1 if m[3] == "vendor" else 0)])
+    # Names of the materials that aren't AH items themselves.
+    names = {}
+    for c in craft_rows[:LIST_MAX]:
+        for m in c["mats"]:
+            mid = m[0]
+            it = by_key.get(str(mid))
+            name = (it or {}).get("name") or (reagents or {}).get(str(mid), {}).get("name")
+            if name:
+                names[mid] = name
+    out.append("    names = {" + ",".join(f"[{k}]={lua_val(v)}" for k, v in sorted(names.items())) + "},")
     out.append("  },")
     return out
 
 
-def write(path, items, deals, sells, cut, snapshot_ts, generated_ts, house, flips=(), de_buys=()):
+def write(path, items, deals, sells, cut, snapshot_ts, generated_ts, house, flips=(), de_buys=(), crafts=(), reagents=None):
     deals_by = {d["key"]: d for d in deals}
     sells_by = {s["key"]: s for s in sells}
     by_id = {it["id"]: it for it in items if ":" not in it["key"]}
@@ -163,7 +180,7 @@ def write(path, items, deals, sells, cut, snapshot_ts, generated_ts, house, flip
         name = disenchant.MATERIALS.get(m) or by_id.get(m, {}).get("name")
         lines.append(f"    [{m}]={{{lua_val(name)},{lua_val(by_id.get(m, {}).get('market'))}}},")
     lines += ["  },", "  sfx = {" + ",".join(f"[{b}]=true" for b in sorted(sfx)) + "},"]
-    lines += list_lines(items, deals, sells, flips, de_buys)
+    lines += list_lines(items, deals, sells, flips, de_buys, crafts, reagents or {})
     lines += ["}", ""]
     os.makedirs(os.path.dirname(path), exist_ok=True)
     tmp = path + ".tmp"

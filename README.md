@@ -90,12 +90,20 @@ Når du åbner auktionshuset, kommer et panel frem ved siden af med fanerne **K�
 **Disenchant** (samme lister som dashboardet, højst 150 pr. fane). Klik på en vare for at søge efter den på AH
 (Auctionators søgning hvis den er installeret). Scroll for flere.
 Derudover:
+- **Sniper**: *Scan hele AH* (højst hvert 15. min) finder opslag under 60 % af normalprisen (`/ahtt snipe 50`
+  ændrer grænsen) eller under vendorprisen, sorteret efter fortjeneste.
+- **Crafting**: opskrifter med overskud for dine fag og niveauer (`/ahtt fag alle` viser alle). Hold musen over for
+  materialerne, klik for at søge efter dem på AH (som indkøbsliste i Auctionator).
 - **Post**: varerne i din taske, som analysen kender. *Scan* tjekker AH live, og prisen bliver billigste konkurrent
   minus 1c, dog aldrig under 80 % af normalprisen eller under hvad en vendor betaler (så sættes den til normalpris).
   *Post næste* sætter én vare op pr. klik (24 timer). Spillet kræver et klik pr. opslag.
 - **Cancel**: dine aktive auktioner. *Scan* finder dem, der er underbudt, *Annuller næste* annullerer én pr. klik.
 - **Regnskab**: køb og salg fra AH-posten (gemmes når du åbner postkassen), resultat pr. vare og netto for
   i dag, 7 og 30 dage. `/ahtt panel` viser eller skjuler panelet.
+
+Ved postkassen kommer et lille vindue: *Åbn al AH-post* tager penge og varer fra alle AH-breve (og gemmer dem i
+regnskabet først), og *Handelsvarer til <alt>* lægger op til 12 handelsvarer i et brev til din alt (`/ahtt alt Navn`),
+som du så sender.
 
 Sync-scriptet holder også selve addonens kode opdateret fra dashboardet (`addon/` på GitHub Pages).
 Ny kode bruges efter `/reload`.

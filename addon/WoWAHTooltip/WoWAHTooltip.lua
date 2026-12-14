@@ -661,7 +661,7 @@ local mailEvents = CreateFrame("Frame")
 mailEvents:RegisterEvent("MAIL_INBOX_UPDATE")
 mailEvents:SetScript("OnEvent", function() Trade:ReadMail() end)
 
-local ROWS, ROW_H, WIDTH = 16, 20, 560
+local ROWS, ROW_H, WIDTH = 16, 20, 710
 local SELL_TO = { "AH", "Vendor", "DE" }
 local QCOLOR = { [0] = "9d9d9d", "ffffff", "1eff00", "0070dd", "a335ee", "ff8000" }
 
@@ -701,6 +701,20 @@ local TABS = {
              { "Betal højst", 100, function(r) return short(r[5]) end },
              { "Profit i alt", 110, function(r) return "|cff33ff33" .. short(r[6]) .. "|r" end },
              { "Ench.", 50, function(r) return r[9] or "–" end } } },
+  { key = "snipe", title = "Sniper", hint = "Fuld scan af AH: opslag under din grænse (standard 60 % af normalpris) eller under vendorpris.",
+    rows = function() return Trade.snipe.rows end,
+    buttons = { { "Scan hele AH", function() Trade:SnipeScan() end } },
+    cols = { { "Antal", 50, function(r) return r[4] end },
+             { "Pris/stk", 130, function(r) return short(r.unit) .. string.format(" |cff999999(%d%%)|r", r.pct) end },
+             { "Normalpris", 100, function(r) return short(r.market) end },
+             { "Profit", 110, function(r) return "|cff33ff33" .. short(r.profit) .. "|r" .. (r.vendor and " V" or "") end } } },
+  { key = "craft", title = "Crafting", hint = "Opskrifter med overskud lige nu. Hold musen over for materialer, klik for at søge efter dem.",
+    rows = function() return Trade:CraftRows() end,
+    onClick = function(r) Trade:ShopForCraft(r) end,
+    onEnter = function(owner, r) Trade:CraftTooltip(owner, r) end,
+    cols = { { "Fag", 130, function(r) return r[4] .. ((r[5] or 0) > 0 and (" " .. r[5]) or "") end },
+             { "Profit/craft", 100, function(r) return "|cff33ff33" .. short(r[6]) .. "|r" end },
+             { "Profit/dag", 110, function(r) return short(r[7]) end } } },
   { key = "post", title = "Post", hint = "Dine varer i tasken. Scan tjekker AH live, Post sætter næste op (ét klik pr. opslag, 24 t).",
     rows = function() Panel.postRows = Trade:PostRows(); return Panel.postRows end,
     onShow = function() Trade:ScanAll(Trade:PostRows()) end,
@@ -765,6 +779,274 @@ local function searchAH(name)
   end
 end
 
+-- ---------- Sniper: whole-AH scan for listings far below normal ----------
+local SNIPE_COOLDOWN = 15 * 60   -- the game allows a full scan every 15 minutes
+local SNIPE_CHUNK = 4000
+local SNIPE_MIN_SALES = 0.5      -- skip items that hardly sell (except vendor flips)
+Trade.snipe = { rows = {}, at = nil, busy = false }
+
+function Trade:SnipeScan()
+  if not (C_AuctionHouse and C_AuctionHouse.ReplicateItems) then
+    print("|cff66ccffAH Tooltip:|r Fuld scan findes ikke i denne klient.")
+    return
+  end
+  local last = WoWAHTooltipDB.snipeAt or 0
+  if time() - last < SNIPE_COOLDOWN then
+    print(string.format("|cff66ccffAH Tooltip:|r Spillet tillader en fuld scan hvert 15. minut. Vent %d min.",
+      math.ceil((SNIPE_COOLDOWN - (time() - last)) / 60)))
+    return
+  end
+  WoWAHTooltipDB.snipeAt = time()
+  self.snipe.busy = true
+  C_AuctionHouse.ReplicateItems()
+  if Panel.frame and Panel.frame:IsShown() then Panel:Refresh() end
+end
+
+function Trade:SnipeRead()
+  local items = WoWAH_Data and WoWAH_Data.items
+  if not items then return end
+  local cut = WoWAH_Data.cut or 0.05
+  local pct = (WoWAHTooltipDB.snipePct or 60) / 100
+  local n = C_AuctionHouse.GetNumReplicateItems()
+  local found, i = {}, 0
+  local function step()
+    local stop = math.min(n, i + SNIPE_CHUNK)
+    while i < stop do
+      local name, _, count, quality, _, _, _, _, _, buyout, _, _, _, _, _, _, itemID = C_AuctionHouse.GetReplicateItemInfo(i)
+      i = i + 1
+      local d = itemID and buyout and buyout > 0 and items[itemID]
+      if d and d[MARKET] and d[FLAG] == nil then
+        count = math.max(1, count or 1)
+        local unit = buyout / count
+        local market, vendor = d[MARKET], d[VENDOR_SELL] or 0
+        local profit
+        if vendor > 0 and unit < vendor then
+          profit = (vendor - unit) * count                      -- a vendor pays more: sure profit
+        elseif unit <= market * pct and (d[SOLD_DAY] or 0) >= SNIPE_MIN_SALES then
+          profit = (market * (1 - cut) - unit) * count
+        end
+        if profit and profit > 0 then
+          found[#found + 1] = { itemID, name or ("Item " .. itemID), quality or 1, count, unit = unit,
+            market = market, pct = math.floor(unit / market * 100 + 0.5), profit = profit, vendor = vendor > 0 and unit < vendor }
+        end
+      end
+    end
+    if i < n then
+      C_Timer.After(0, step)
+    else
+      table.sort(found, function(a, b) return a.profit > b.profit end)
+      while #found > 200 do table.remove(found) end
+      Trade.snipe.rows, Trade.snipe.at, Trade.snipe.busy = found, time(), false
+      print(string.format("|cff66ccffAH Tooltip:|r Fuld scan: %d auktioner tjekket, %d gode køb.", n, #found))
+      if Panel.frame and Panel.frame:IsShown() then Panel:Refresh() end
+    end
+  end
+  step()
+end
+
+local snipeEvents = CreateFrame("Frame")
+snipeEvents:RegisterEvent("REPLICATE_ITEM_LIST_UPDATE")
+snipeEvents:SetScript("OnEvent", function()
+  if Trade.snipe.busy then Trade:SnipeRead() end
+end)
+
+-- ---------- Crafting: profitable recipes for my professions ----------
+local function myProfessions()
+  local mine = {}
+  if GetProfessions and GetProfessionInfo then
+    for _, idx in ipairs({ GetProfessions() }) do
+      if idx then
+        local name, _, level = GetProfessionInfo(idx)
+        if name then mine[name] = level or 0 end
+      end
+    end
+  elseif GetNumSkillLines and GetSkillLineInfo then
+    for i = 1, GetNumSkillLines() do
+      local name, isHeader, _, level = GetSkillLineInfo(i)
+      if name and not isHeader then mine[name] = level or 0 end
+    end
+  end
+  return mine
+end
+
+function Trade:CraftRows()
+  local all = (WoWAH_Data and WoWAH_Data.lists and WoWAH_Data.lists.craft) or {}
+  if WoWAHTooltipDB.allCrafts then return all end
+  local mine, any = myProfessions(), false
+  for _ in pairs(mine) do any = true end
+  if not any then return all end
+  local out = {}
+  for _, r in ipairs(all) do
+    local level = mine[r[4]]
+    if level and (not r[5] or r[5] == 0 or r[5] <= level) then out[#out + 1] = r end
+  end
+  return out
+end
+
+-- Materials of a craft row: { {id, count, unit price, from vendor}, ... }
+local function craftMats(r)
+  local mats = {}
+  for i = 9, #r, 4 do
+    if r[i] then mats[#mats + 1] = { r[i], r[i + 1], r[i + 2], r[i + 3] == 1 } end
+  end
+  return mats
+end
+
+local function matName(id)
+  local names = WoWAH_Data and WoWAH_Data.lists and WoWAH_Data.lists.names
+  return (names and names[id]) or GetItemInfo(id) or ("Item " .. id)
+end
+
+-- Click on a recipe: search for every AH material (Auctionator shopping list if installed).
+function Trade:ShopForCraft(r)
+  local names = {}
+  for _, m in ipairs(craftMats(r)) do
+    if not m[4] then names[#names + 1] = matName(m[1]) end
+  end
+  if #names == 0 then
+    print("|cff66ccffAH Tooltip:|r Alle materialer købes hos en vendor.")
+    return
+  end
+  local api = Auctionator and Auctionator.API and Auctionator.API.v1
+  if api and api.MultiSearchExact and pcall(api.MultiSearchExact, "WoWAHTooltip", names) then return end
+  searchAH(names[1])
+  print("|cff66ccffAH Tooltip:|r Køb: " .. table.concat(names, ", "))
+end
+
+function Trade:CraftTooltip(owner, r)
+  GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
+  GameTooltip:AddLine(r[2] .. string.format("  (%s%s)", r[4], (r[5] or 0) > 0 and (" " .. r[5]) or ""), 1, 1, 1)
+  local total = 0
+  for _, m in ipairs(craftMats(r)) do
+    local cost = (m[3] or 0) * m[2]
+    total = total + cost
+    GameTooltip:AddDoubleLine(string.format("%dx %s%s", m[2], matName(m[1]), m[4] and " (vendor)" or ""), money(cost),
+      1, 1, 1, 1, 1, 1)
+  end
+  GameTooltip:AddDoubleLine("Materialer i alt", money(total), 0.4, 0.8, 1, 1, 1, 1)
+  GameTooltip:AddDoubleLine("Fortjeneste pr. craft", money(r[6]), 0.4, 0.8, 1, 0.2, 1, 0.2)
+  GameTooltip:AddLine("Klik: søg efter materialerne på AH", 0.6, 0.6, 0.6)
+  GameTooltip:Show()
+end
+
+-- ---------- Mailbox: open all AH mail, send trade goods to an alt ----------
+local Mail = {}
+
+local function freeSlots()
+  local free = 0
+  if C_Container and C_Container.GetContainerNumFreeSlots then
+    for bag = 0, (NUM_BAG_SLOTS or 4) do free = free + (C_Container.GetContainerNumFreeSlots(bag) or 0) end
+  end
+  return free
+end
+
+local function isAHMail(i)
+  local _, _, sender = GetInboxHeaderInfo(i)
+  if GetInboxInvoiceInfo(i) then return true end
+  return sender and (sender:find("Auction") or sender:find("Auktion")) and true or false
+end
+
+function Mail:OpenAll()
+  if self.running then return end
+  Trade:ReadMail()  -- log the sales and purchases before the mail disappears
+  self.running, self.taken = true, 0
+  local function step()
+    if not (MailFrame and MailFrame:IsShown()) then Mail.running = false; return end
+    for i = GetInboxNumItems(), 1, -1 do
+      if isAHMail(i) then
+        local _, _, _, _, mailMoney, cod, _, itemCount = GetInboxHeaderInfo(i)
+        if (cod or 0) == 0 and (mailMoney or 0) > 0 then
+          TakeInboxMoney(i)
+          Mail.taken = Mail.taken + 1
+          C_Timer.After(0.4, step)
+          return
+        elseif (cod or 0) == 0 and (itemCount or 0) > 0 then
+          if freeSlots() == 0 then
+            print("|cff66ccffAH Tooltip:|r Tasken er fuld. Stoppede.")
+            Mail.running = false
+            return
+          end
+          AutoLootMailItem(i)
+          Mail.taken = Mail.taken + 1
+          C_Timer.After(0.6, step)
+          return
+        end
+      end
+    end
+    Mail.running = false
+    print(string.format("|cff66ccffAH Tooltip:|r Åbnede %d AH-breve.", Mail.taken))
+  end
+  step()
+end
+
+-- Attach up to 12 trade goods (and disenchant materials) for the alt; you press Send.
+function Mail:FillForAlt()
+  local alt = WoWAHTooltipDB.alt
+  if not alt then
+    print("|cff66ccffAH Tooltip:|r Sæt din alt først: /ahtt alt Navn")
+    return
+  end
+  if not (SendMailFrame and SendMailFrame:IsShown()) then
+    print("|cff66ccffAH Tooltip:|r Åbn fanen Send Mail først.")
+    return
+  end
+  local mats = WoWAH_Data and WoWAH_Data.mats or {}
+  local attached = 0
+  for bag = 0, (NUM_BAG_SLOTS or 4) do
+    for slot = 1, C_Container.GetContainerNumSlots(bag) do
+      if attached >= (ATTACHMENTS_MAX_SEND or 12) then break end
+      local info = C_Container.GetContainerItemInfo(bag, slot)
+      if info and info.itemID and not info.isBound then
+        local classID = select(6, GetItemInfoInstant(info.itemID))
+        if classID == 7 or mats[info.itemID] then  -- 7 = Trade Goods
+          C_Container.UseContainerItem(bag, slot)
+          attached = attached + 1
+        end
+      end
+    end
+  end
+  if SendMailNameEditBox then SendMailNameEditBox:SetText(alt) end
+  if SendMailSubjectEditBox and SendMailSubjectEditBox:GetText() == "" then SendMailSubjectEditBox:SetText("Handelsvarer") end
+  print(string.format("|cff66ccffAH Tooltip:|r Lagde %d varer i brevet til %s. Tryk Send.", attached, alt))
+end
+
+function Mail:Create()
+  local f = CreateFrame("Frame", "WoWAHMailFrame", MailFrame, "BasicFrameTemplateWithInset")
+  f:SetSize(200, 120)
+  f:SetPoint("TOPLEFT", MailFrame, "TOPRIGHT", 4, 0)
+  local title = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+  title:SetPoint("TOP", f, "TOP", 0, -5)
+  title:SetText("AH-post")
+  local open = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+  open:SetSize(176, 24)
+  open:SetPoint("TOP", f, "TOP", 0, -32)
+  open:SetText("Åbn al AH-post")
+  open:SetScript("OnClick", function() Mail:OpenAll() end)
+  local send = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+  send:SetSize(176, 24)
+  send:SetPoint("TOP", open, "BOTTOM", 0, -6)
+  send:SetScript("OnClick", function() Mail:FillForAlt() end)
+  f.send = send
+  f.note = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+  f.note:SetPoint("TOP", send, "BOTTOM", 0, -6)
+  f.note:SetWidth(180)
+  self.frame = f
+end
+
+function Mail:Show()
+  if not self.frame then self:Create() end
+  local alt = WoWAHTooltipDB.alt
+  self.frame.send:SetText(alt and ("Handelsvarer til " .. alt) or "Send til alt")
+  self.frame.note:SetText(alt and "Lægger op til 12 handelsvarer i brevet" or "Sæt alt: /ahtt alt Navn")
+  self.frame:Show()
+end
+
+local mailShow = CreateFrame("Frame")
+mailShow:RegisterEvent("MAIL_SHOW")
+mailShow:SetScript("OnEvent", function()
+  if MailFrame then C_Timer.After(0, function() Mail:Show() end) end
+end)
+
 function Panel:Rows()
   local tab = TABS[self.tab]
   if tab.rows then return tab.rows() end
@@ -827,6 +1109,14 @@ function Panel:Refresh()
   if tab.key == "de" then
     extra = WoWAHTooltipDB.enchanting and string.format("  Ench. %d (/ahtt enchant)", WoWAHTooltipDB.enchanting)
       or "  Alle levels (/ahtt enchant 81 filtrerer)"
+  end
+  if tab.key == "snipe" then
+    local last = Trade.snipe.at and math.floor((time() - Trade.snipe.at) / 60)
+    extra = Trade.snipe.busy and "\nScanner hele AH …" or
+      string.format("\nGrænse %d%% (/ahtt snipe 50). %s", WoWAHTooltipDB.snipePct or 60,
+        last and ("Sidste scan for " .. last .. " min siden.") or "Tryk Scan hele AH (højst hvert 15. min).")
+  elseif tab.key == "craft" then
+    extra = WoWAHTooltipDB.allCrafts and "\nViser alle fag (/ahtt fag mine)." or "\nViser dine fag og niveauer (/ahtt fag alle)."
   end
   if tab.key == "ledger" then
     local function net(days) local s, b = Trade:Totals(days); return (s - b >= 0 and "" or "-") .. short(math.abs(s - b)) end
@@ -901,9 +1191,12 @@ function Panel:Create()
     end
     line:SetScript("OnClick", function(self)
       local tab = TABS[Panel.tab]
-      if self.row and not tab.onClick then searchAH(self.row[2]) end
+      if not self.row then return end
+      if tab.onClick then tab.onClick(self.row) else searchAH(self.row[2]) end
     end)
     line:SetScript("OnEnter", function(self)
+      local tab = TABS[Panel.tab]
+      if tab.onEnter and self.row then tab.onEnter(self, self.row); return end
       local id = self.row and tonumber(tostring(self.row[1]):match("^(%d+)"))
       if id then
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
@@ -995,6 +1288,23 @@ SlashCmdList.WOWAHTOOLTIP = function(msg)
     print(n and string.format("|cff66ccffAH Tooltip:|r enchanting sat til %d. Items der kræver mere, får ikke DISENCHANT.", n)
       or "|cff66ccffAH Tooltip:|r enchanting-filter slået fra (alle items kan få DISENCHANT).")
     if Panel.frame and Panel.frame:IsShown() then Panel:Refresh() end
+  elseif msg:match("^alt") then
+    local alt = msg:match("^alt%s+(%S+)")
+    WoWAHTooltipDB.alt = alt and (alt:sub(1, 1):upper() .. alt:sub(2)) or nil
+    print("|cff66ccffAH Tooltip:|r Alt: " .. (WoWAHTooltipDB.alt or "ingen"))
+    return
+  elseif msg:match("^snipe") then
+    WoWAHTooltipDB.snipePct = tonumber(msg:match("(%d+)")) or 60
+    print(string.format("|cff66ccffAH Tooltip:|r Sniper-grænse: %d%% af normalpris.", WoWAHTooltipDB.snipePct))
+    return
+  elseif msg == "fag alle" then
+    WoWAHTooltipDB.allCrafts = true
+    if Panel.frame and Panel.frame:IsShown() then Panel:Refresh() end
+    return
+  elseif msg == "fag mine" or msg == "fag" then
+    WoWAHTooltipDB.allCrafts = nil
+    if Panel.frame and Panel.frame:IsShown() then Panel:Refresh() end
+    return
   elseif msg == "panel" then
     Panel:Toggle()
     return

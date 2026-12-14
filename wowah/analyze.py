@@ -658,7 +658,7 @@ def build(cfg):
     for i, shard in enumerate(shards):
         storage.write_json(os.path.join(tt_dir, f"{i}.json"), shard, compact=True)
     n = addon_export.write(os.path.join(out_dir, "WoWAHData.lua"), shown, deals, sells, cut, last_ts, now_ts,
-                           state.get("house_name") or state.get("house_id"), flips, de_buys)
+                           state.get("house_name") or state.get("house_id"), flips, de_buys, crafts, reagents)
     print(f"Wrote {n} items to the addon data file.")
     print(f"Analyzed {len(items)} items from {len(stamps)} snapshots: "
           f"{len(deals)} deals, {len(sells)} sell signals, {len(flips)} flip candidates.")
