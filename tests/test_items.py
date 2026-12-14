@@ -50,7 +50,7 @@ class WowheadXml(unittest.TestCase):
         from wowah import wowhead
         xml = ('<json><![CDATA["classs":7,"id":4470,"source":[4,5],"subclass":11]]></json>'
                '<jsonEquip><![CDATA["avgbuyout":573,"buyprice":38,"sellprice":9]]></jsonEquip>')
-        self.assertEqual(wowhead.parse_xml(xml), {"vbuy": 38, "vendor": 9, "source": [4, 5], "craft": None, "ilvl": None, "req": None, "cls": 7, "flags2": 0})
+        self.assertEqual(wowhead.parse_xml(xml), {"vbuy": 38, "vendor": 9, "source": [4, 5], "craft": None, "ilvl": None, "req": None, "cls": 7, "flags2": 0, "slot": None})
 
     def test_not_sold_by_vendor(self):
         from wowah import wowhead

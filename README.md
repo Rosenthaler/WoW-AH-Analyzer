@@ -79,7 +79,7 @@ til addonens `Data.lua`. Spillet læser den når du logger ind eller skriver `/r
    `/ahtt kort` viser kun dom, priser og salgspris (hold Shift for alt), `/ahtt lang` viser alt igen.
 
 Disenchant: for grønne, blå og lilla våben og rustninger beregnes hvad materialerne er værd på AH efter gebyr
-(`wowah/disenchant.py`, efter krævet level som i WoW Forever). Tooltippen viser værdien og materialerne og siger
+(`wowah/disenchant.py`, efter item level, våben eller rustning og kvalitet, tjekket mod hvad spillere faktisk har fået i Forever). Tooltippen viser værdien og materialerne og siger
 DISENCHANT, når det giver mere end både AH og vendor. Dashboardets køb kan også være "køb og disenchant".
 
 Faste data holdes opdateret af collectoren: vendorpriser, opskrifter og Forevers item level/krævet level/type

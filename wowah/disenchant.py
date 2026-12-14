@@ -1,14 +1,15 @@
 """What an item gives when disenchanted, and what that is worth on the AH.
 
-WoW Forever disenchant results depend on the item's required level, its
-quality and whether it is a weapon or armor. Any enchanter can disenchant any
-item (no skill requirement in Forever).
+The result depends on the item's ITEM LEVEL, its quality and whether it is a
+weapon or armor (the game's own disenchant bands; required level plays no
+part). Checked against what players actually got in WoW Forever (Wowhead's
+per-item disenchant counts, e.g. Precision Bow, ilvl 27: Greater Magic
+Essence 76 %, Soul Dust 18 %, Large Glimmering Shard 6 % from 163 disenchants)
+and the Forever disenchanting guide, whose required-level table is this
+armor table shifted by 5 levels.
 
-Sources: wow-professions.com Forever disenchanting guide (required-level
-brackets, materials, quantities) and warcraft.wiki.gg "Disenchanting tables"
-(chances, epic quantities). Mastercraft's player-reported results in game
-match (e.g. required level 26 armor: Soul Dust 2-5, Lesser Mystic Essence 1-2,
-Small Glowing Shard).
+Forever quirk: green weapons of item level 21-30 give Greater Magic Essence,
+not Astral Essence as armor does.
 """
 
 # Material item ids.
@@ -35,20 +36,24 @@ MATERIALS = {
     NEXUS_CRYSTAL: "Nexus Crystal",
 }
 
-# Required level bracket -> (dust, dust qty), (essence, essence qty), shard.
+# Item level bracket -> (dust, dust qty), (essence, essence qty), shard,
+# and the armor chances (dust, essence, shard) for uncommon items.
 BRACKETS = [
-    (1, 10, (STRANGE_DUST, 1, 2), (LESSER_MAGIC, 1, 2), None),
-    (11, 15, (STRANGE_DUST, 2, 3), (GREATER_MAGIC, 1, 2), SMALL_GLIMMERING),
-    (16, 20, (STRANGE_DUST, 4, 6), (LESSER_ASTRAL, 1, 2), SMALL_GLIMMERING),
-    (21, 25, (SOUL_DUST, 1, 2), (GREATER_ASTRAL, 1, 2), LARGE_GLIMMERING),
-    (26, 30, (SOUL_DUST, 2, 5), (LESSER_MYSTIC, 1, 2), SMALL_GLOWING),
-    (31, 35, (VISION_DUST, 1, 2), (GREATER_MYSTIC, 1, 2), LARGE_GLOWING),
-    (36, 40, (VISION_DUST, 2, 5), (LESSER_NETHER, 1, 2), SMALL_RADIANT),
-    (41, 45, (DREAM_DUST, 1, 2), (GREATER_NETHER, 1, 2), LARGE_RADIANT),
-    (46, 50, (DREAM_DUST, 2, 5), (LESSER_ETERNAL, 1, 2), SMALL_BRILLIANT),
-    (51, 55, (ILLUSION_DUST, 1, 2), (GREATER_ETERNAL, 1, 2), LARGE_BRILLIANT),
-    (56, 60, (ILLUSION_DUST, 2, 5), (GREATER_ETERNAL, 1, 3), LARGE_BRILLIANT),
+    (5, 15, (STRANGE_DUST, 1, 2), (LESSER_MAGIC, 1, 2), None, (0.80, 0.20, 0)),
+    (16, 20, (STRANGE_DUST, 2, 3), (GREATER_MAGIC, 1, 2), SMALL_GLIMMERING, (0.75, 0.20, 0.05)),
+    (21, 25, (STRANGE_DUST, 4, 6), (LESSER_ASTRAL, 1, 2), SMALL_GLIMMERING, (0.75, 0.15, 0.10)),
+    (26, 30, (SOUL_DUST, 1, 2), (GREATER_ASTRAL, 1, 2), LARGE_GLIMMERING, (0.75, 0.20, 0.05)),
+    (31, 35, (SOUL_DUST, 2, 5), (LESSER_MYSTIC, 1, 2), SMALL_GLOWING, (0.75, 0.20, 0.05)),
+    (36, 40, (VISION_DUST, 1, 2), (GREATER_MYSTIC, 1, 2), LARGE_GLOWING, (0.75, 0.20, 0.05)),
+    (41, 45, (VISION_DUST, 2, 5), (LESSER_NETHER, 1, 2), SMALL_RADIANT, (0.75, 0.20, 0.05)),
+    (46, 50, (DREAM_DUST, 1, 2), (GREATER_NETHER, 1, 2), LARGE_RADIANT, (0.75, 0.20, 0.05)),
+    (51, 55, (DREAM_DUST, 2, 5), (LESSER_ETERNAL, 1, 2), SMALL_BRILLIANT, (0.75, 0.20, 0.05)),
+    (56, 60, (ILLUSION_DUST, 1, 2), (GREATER_ETERNAL, 1, 2), LARGE_BRILLIANT, (0.75, 0.20, 0.05)),
+    (61, 999, (ILLUSION_DUST, 2, 5), (GREATER_ETERNAL, 2, 3), LARGE_BRILLIANT, (0.75, 0.20, 0.05)),
 ]
+# Green weapons: essence is the main result. Forever gives Greater Magic
+# Essence where armor gives Astral.
+WEAPON_ESSENCE = {21: (GREATER_MAGIC, 1, 2), 26: (GREATER_MAGIC, 1, 2)}
 
 # Uncommon items: armor mostly gives dust, weapons mostly essence.
 MAIN, SIDE, SHARD = 0.75, 0.20, 0.05
@@ -78,12 +83,17 @@ def item_kind(meta):
     return cls if cls in (ARMOR, WEAPON) else None
 
 
+# Shirts and tabards can't be disenchanted (Wowhead slot ids).
+NO_DE_SLOTS = {4, 19}
+
+
 def level_for(meta):
-    req = meta.get("req")
-    if req:
-        return int(req)
+    """Item level; estimated from the required level when unknown."""
     ilvl = meta.get("ilvl")
-    return max(1, int(ilvl) - 5) if ilvl else None
+    if ilvl:
+        return int(ilvl)
+    req = meta.get("req")
+    return int(req) + 5 if req else None
 
 
 def bracket(level):
@@ -96,29 +106,34 @@ def bracket(level):
 def outcomes(meta):
     """[(material id, min qty, max qty, chance)] or None if it can't be disenchanted."""
     quality, kind, level = meta.get("quality"), item_kind(meta), level_for(meta)
-    if quality not in (2, 3, 4) or not kind or not level or not can_disenchant(meta):
+    if (quality not in (2, 3, 4) or not kind or not level or not can_disenchant(meta)
+            or meta.get("wslot") in NO_DE_SLOTS):
         return None
     row = bracket(level)
     if not row:
         return None
-    lo, _hi, dust, essence, shard = row
+    lo, _hi, dust, essence, shard, (p_dust, p_ess, p_shard) = row
     if quality == 2:
-        main, side = (dust, essence) if kind == ARMOR else (essence, dust)
-        if shard is None:
-            return [(main[0], main[1], main[2], MAIN + SHARD), (side[0], side[1], side[2], SIDE)]
-        return [(main[0], main[1], main[2], MAIN), (side[0], side[1], side[2], SIDE), (shard, 1, 1, SHARD)]
+        if kind == ARMOR:
+            out = [(*dust, p_dust), (*essence, p_ess)]
+        else:
+            weapon_essence = WEAPON_ESSENCE.get(lo, essence)
+            out = [(*weapon_essence, MAIN if shard else MAIN + SHARD), (*dust, SIDE)]
+        if shard:
+            out.append((shard, 1, 1, p_shard if kind == ARMOR else SHARD))
+        return out
     if quality == 3:
         shard = shard or SMALL_GLIMMERING
-        if lo >= 51:
+        if lo >= 56:
             return [(shard, 1, 1, 1 - NEXUS_FROM_RARE), (NEXUS_CRYSTAL, 1, 1, NEXUS_FROM_RARE)]
         return [(shard, 1, 1, 1.0)]
     # Epic
-    if lo >= 51:
-        # Classic gives 1-2 crystals from the highest epics, but Forever's crafted
-        # level 56 epics sell steadily for less than 1.5 crystals, which nobody
-        # would accept if they gave that. Count one until the game shows more.
+    if lo >= 56:
+        # Classic gives 1-2 crystals from the highest epics; in Forever players
+        # report 1 (and level 61 crafted epics sell for less than 1.5 crystals).
         return [(NEXUS_CRYSTAL, 1, 1, 1.0)]
-    return [(shard or SMALL_GLIMMERING, 2, 4, 1.0)]
+    epic_shard = {36: SMALL_RADIANT, 41: SMALL_RADIANT, 46: LARGE_RADIANT, 51: SMALL_BRILLIANT}.get(lo, shard)
+    return [(epic_shard or SMALL_GLIMMERING, 2, 4, 1.0)]
 
 
 # Enchanting skill needed to disenchant, by item level (Classic rules). The

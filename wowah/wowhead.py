@@ -151,6 +151,7 @@ def parse_xml(text):
         "req": info.get("reqlevel"),
         "cls": info.get("classs"),
         "flags2": info.get("flags2") or 0,
+        "slot": info.get("slot"),
     }
 
 

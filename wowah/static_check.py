@@ -32,7 +32,10 @@ def compare(text):
     """[(bracket, missing material names)] for brackets that don't match the page,
     or None when the page has no recognizable table at all."""
     problems, found_any = [], False
-    for lo, hi, dust, essence, shard in disenchant.BRACKETS:
+    for lo, hi, dust, essence, shard, _chances in disenchant.BRACKETS:
+        # The guide lists armor results by required level, which is about
+        # item level - 5: our item level 26-30 is its required level 21-25.
+        lo, hi = (1, 10) if lo <= 5 else (lo - 5, min(hi - 5, 60))
         wanted = [disenchant.MATERIALS[dust[0]], disenchant.MATERIALS[essence[0]]]
         if shard:
             wanted.append(disenchant.MATERIALS[shard])
@@ -84,16 +87,16 @@ def open_issue(body, log):
 
 
 def run(state, now_ts, log=print):
-    if now_ts < state.get("de_check_next", 0):
+    if now_ts < state.get("de_check2_next", 0):
         return
     log("Checking the disenchant table against the WoW Forever guide ...")
     try:
         problems = compare(page_text(fetch()))
     except Exception as err:  # noqa: BLE001
         log(f"  could not read {GUIDE_URL}: {err}. Trying again tomorrow.")
-        state["de_check_next"] = now_ts + RETRY_AFTER
+        state["de_check2_next"] = now_ts + RETRY_AFTER
         return
-    state["de_check_next"] = now_ts + CHECK_EVERY
+    state["de_check2_next"] = now_ts + CHECK_EVERY
     if problems is None:
         log("  the guide has no table we recognize any more; check it by hand.")
         state["de_check"] = "unreadable"
