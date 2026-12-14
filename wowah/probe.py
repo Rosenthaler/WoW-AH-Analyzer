@@ -48,6 +48,19 @@ def main():
         return
     cfg = Config()
     api = Blizzard(cfg.client_id, cfg.client_secret, cfg.region)
+    if ids[0].startswith("auc"):
+        # Raw auction item objects for these item ids (variants, suffixes ...).
+        from collections import Counter
+        from .collect import KNOWN_HOUSES  # noqa: F401
+        data, _ = api.get(f"/data/wow/ruleset/1/auctions/110", f"dynamic-forever-{cfg.region}")
+        want = {int(i) for i in ids[1:]}
+        keys = Counter()
+        for a in data.get("auctions") or []:
+            keys.update(a["item"].keys())
+            if a["item"]["id"] in want:
+                print(json.dumps(a)[:400])
+        print("item fields over all auctions:", dict(keys))
+        return
     for item_id in ids:
         if item_id.startswith("wh"):
             wowhead(item_id[2:])
