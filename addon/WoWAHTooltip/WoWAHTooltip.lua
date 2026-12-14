@@ -1559,15 +1559,41 @@ function Panel:Toggle()
   end
 end
 
+-- A small button just above the AH window that opens or closes the panel,
+-- so it can be found again after closing it with X.
+function Panel:AttachOpener()
+  local ah = ahFrame()
+  if not ah then return end
+  if not self.opener then
+    local b = CreateFrame("Button", nil, UIParent, "UIPanelButtonTemplate")
+    b:SetSize(100, 20)
+    b:SetText("AH-analyse")
+    b:SetScript("OnClick", function() Panel:Toggle() end)
+    b:SetScript("OnEnter", function(btn)
+      GameTooltip:SetOwner(btn, "ANCHOR_TOP")
+      GameTooltip:AddLine("Vis eller skjul AH-analyse-panelet (/ahtt panel)")
+      GameTooltip:Show()
+    end)
+    b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    self.opener = b
+  end
+  self.opener:SetParent(ah)
+  self.opener:ClearAllPoints()
+  self.opener:SetPoint("BOTTOMRIGHT", ah, "TOPRIGHT", 0, 2)
+  self.opener:Show()
+end
+
 local ahEvents = CreateFrame("Frame")
 ahEvents:RegisterEvent("AUCTION_HOUSE_SHOW")
 ahEvents:RegisterEvent("AUCTION_HOUSE_CLOSED")
 ahEvents:SetScript("OnEvent", function(_, event)
   if event == "AUCTION_HOUSE_SHOW" then
-    if not WoWAHTooltipDB.panelHidden then
-      -- The AH frame is shown right after the event; anchor once it is.
-      if C_Timer and C_Timer.After then C_Timer.After(0, function() Panel:Show() end) else Panel:Show() end
+    -- The AH frame is shown right after the event; anchor once it is.
+    local function onShow()
+      Panel:AttachOpener()
+      if not WoWAHTooltipDB.panelHidden then Panel:Show() end
     end
+    if C_Timer and C_Timer.After then C_Timer.After(0, onShow) else onShow() end
   else
     Panel:Hide()
   end
