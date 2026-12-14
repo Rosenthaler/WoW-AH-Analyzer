@@ -105,6 +105,23 @@ def outcomes(meta):
     return [(shard or SMALL_GLIMMERING, 2, 4, 1.0)]
 
 
+# Enchanting skill needed to disenchant, by item level (Classic rules). The
+# Forever guide says any item can be disenchanted from skill 1; if that is
+# so, this is only shown and the player leaves the skill filter empty.
+SKILL_BY_ILVL = [(20, 1), (25, 25), (30, 50), (35, 75), (40, 100), (45, 125), (50, 150), (55, 175), (60, 200)]
+MAX_SKILL = 225
+
+
+def skill_needed(meta):
+    ilvl = meta.get("ilvl") or ((meta.get("req") or 0) + 5 if meta.get("req") else None)
+    if not ilvl:
+        return None
+    for top, skill in SKILL_BY_ILVL:
+        if ilvl <= top:
+            return skill
+    return MAX_SKILL
+
+
 def value(results, prices, cut):
     """Expected AH value after the cut, or None when a likely material has no price."""
     total = 0.0

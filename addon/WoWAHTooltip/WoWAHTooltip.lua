@@ -10,7 +10,7 @@ local MARKET, BUY_BELOW, SELL_ABOVE, SOLD_DAY, CUR_MIN, CUR_QTY, VENDOR_BUY, FLA
   1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12
 local VENDOR_SELL, TREND, SUPPLY, DAY_BUY, DAY_SELL, DAY_GAIN, HOUR_BUY, HOUR_SELL, HOUR_GAIN =
   13, 14, 15, 16, 17, 18, 19, 20, 21
-local DE_VALUE, DE_INDEX = 22, 23
+local DE_VALUE, DE_INDEX, DE_SKILL = 22, 23, 24
 local FLAG_JUNK, FLAG_VENDOR = 1, 2
 local REC_BUY, REC_BUY_VENDOR, REC_SELL, REC_BUY_DE = 1, 2, 3, 4
 local STALE_HOURS = 3
@@ -74,6 +74,11 @@ local function note(tooltip, text, c)
   tooltip:AddLine(text, c[1], c[2], c[3], true)
 end
 
+local function tooLowSkill(d)
+  local skill = WoWAHTooltipDB.enchanting
+  return skill and d[DE_SKILL] and d[DE_SKILL] > skill
+end
+
 -- The headline verdict (right side of the header) and one line explaining it.
 local function verdict(d, cut)
   local market, vendor = d[MARKET], d[VENDOR_SELL]
@@ -83,7 +88,7 @@ local function verdict(d, cut)
       or "Gråt skrald: ingen anbefaling."
   elseif d[FLAG] == FLAG_VENDOR then
     return "VENDOR-VARE", ORANGE, "En vendor sælger den for " .. money(d[VENDOR_BUY]) .. ": køb den ikke på AH."
-  elseif d[REC] == REC_BUY or d[REC] == REC_BUY_VENDOR or d[REC] == REC_BUY_DE then
+  elseif d[REC] == REC_BUY or d[REC] == REC_BUY_VENDOR or (d[REC] == REC_BUY_DE and not tooLowSkill(d)) then
     local text = string.format("Køb op til %d stk à højst %s", d[A] or 0, money(d[B]))
     if d[REC] == REC_BUY_VENDOR then text = text .. " og sælg dem til en vendor" end
     if d[REC] == REC_BUY_DE then text = text .. " og disenchant dem" end
@@ -93,6 +98,7 @@ local function verdict(d, cut)
   end
   -- Holding one: which of AH, vendor and disenchanting pays most?
   local de = d[DE_VALUE]
+  if tooLowSkill(d) then de = nil end  -- can't disenchant it yet
   if de and net and de > net and de > (vendor or 0) then
     local other, where = net, "AH"
     if d[REC] == REC_SELL and d[CUR_MIN] then other = math.max(other, d[CUR_MIN] * (1 - cut)) end
@@ -225,7 +231,13 @@ local function addLines(tooltip, itemID, count, link)
     if buy then line(tooltip, "Bedst at købe", buy) end
   end
   if d[DE_VALUE] then
-    line(tooltip, "Disenchant giver ca.", money(d[DE_VALUE]), WHITE, PURPLE)
+    local left = "Disenchant giver ca."
+    if d[DE_SKILL] and d[DE_SKILL] > 1 then
+      local skill = WoWAHTooltipDB.enchanting
+      local color = (skill and skill < d[DE_SKILL]) and "|cffff5555" or "|cff999999"
+      left = left .. string.format(" %s(ench. %d)|r", color, d[DE_SKILL])
+    end
+    line(tooltip, left, money(d[DE_VALUE]), WHITE, PURPLE)
     local tpl = not short and d[DE_INDEX] and WoWAH_Data.de and WoWAH_Data.de[d[DE_INDEX]]
     if tpl then
       for i = 1, #tpl, 4 do
@@ -325,6 +337,11 @@ SlashCmdList.WOWAHTOOLTIP = function(msg)
     WoWAHTooltipDB.off = true
   elseif msg == "on" then
     WoWAHTooltipDB.off = nil
+  elseif msg:match("^enchant") then
+    local n = tonumber(msg:match("(%d+)"))
+    WoWAHTooltipDB.enchanting = n
+    print(n and string.format("|cff66ccffAH Tooltip:|r enchanting sat til %d. Items der kræver mere, får ikke DISENCHANT.", n)
+      or "|cff66ccffAH Tooltip:|r enchanting-filter slået fra (alle items kan få DISENCHANT).")
   elseif msg == "kort" then
     WoWAHTooltipDB.short = true
   elseif msg == "lang" then

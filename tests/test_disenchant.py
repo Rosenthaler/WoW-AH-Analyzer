@@ -27,6 +27,12 @@ class Outcomes(unittest.TestCase):
         self.assertIsNone(de.outcomes({"quality": 2, "class": "Consumable", "req": 20}))
         self.assertIsNone(de.outcomes({"quality": 2, "class": "Armor"}))
 
+    def test_skill(self):
+        self.assertEqual(de.skill_needed({"ilvl": 58}), 200)   # Magister's Belt
+        self.assertEqual(de.skill_needed({"ilvl": 35}), 75)
+        self.assertEqual(de.skill_needed({"req": 10}), 1)
+        self.assertEqual(de.skill_needed({"ilvl": 63}), 225)
+
     def test_value(self):
         res = [(1, 2, 4, 0.75), (2, 1, 1, 0.25)]
         self.assertAlmostEqual(de.value(res, {1: 100, 2: 40}, 0.0), 0.75 * 3 * 100 + 0.25 * 40)

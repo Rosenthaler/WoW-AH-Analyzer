@@ -186,7 +186,9 @@ function deMatsHtml(mats) {
 }
 function renderDisenchant(match) {
   const onlyLiquid = $("#de-liquid")?.checked ?? true;
-  const rows = (SUMMARY.de_buys || []).filter((r) => ITEMS[r.key] && match(r) && (!onlyLiquid || r.mats_ok));
+  const skill = parseInt($("#de-skill")?.value || localStorage.getItem("deskill") || "", 10);
+  const rows = (SUMMARY.de_buys || []).filter((r) => ITEMS[r.key] && match(r) && (!onlyLiquid || r.mats_ok)
+    && (!skill || !r.skill || r.skill <= skill));
   $("#n-de").textContent = rows.length || "";
   // How many of each material the whole list would give, against what sells a day.
   const total = {};
@@ -198,6 +200,7 @@ function renderDisenchant(match) {
   });
   $("#de-total").innerHTML = flood.length ? `<b>Køber du hele listen, får du</b> <span class="mats">${flood.join("")}</span>` : "";
   table($("#t-de"), [col.name, col.cur,
+    { key: "sk", label: "Kræver", fmt: (r) => r.skill ? `<span class="muted">Ench.</span> ${r.skill}` : "–", sort: (r) => r.skill ?? 0 },
     { key: "dv", label: "Disenchant giver", fmt: (r) => money(r.de_value), sort: (r) => r.de_value },
     { key: "lim", label: "Betal højst", fmt: (r) => money(r.limit), sort: (r) => r.limit },
     { key: "n", label: "Køb antal", fmt: (r) => `${num(r.suggest_qty)} <span class="muted">af ${num(r.qty_cheap)}</span>`, sort: (r) => r.suggest_qty },
@@ -608,6 +611,8 @@ async function boot() {
   });
   $("#cls-filter").addEventListener("change", renderTables);
   $("#de-liquid").addEventListener("change", renderTables);
+  $("#de-skill").value = localStorage.getItem("deskill") || "";
+  $("#de-skill").addEventListener("input", () => { localStorage.setItem("deskill", $("#de-skill").value); renderTables(); });
   document.querySelectorAll(".tabs button").forEach((b) => b.onclick = () => {
     document.querySelectorAll(".tabs button").forEach((x) => x.classList.toggle("active", x === b));
     document.querySelectorAll(".panel").forEach((p) => p.classList.toggle("active", p.id === `panel-${b.dataset.tab}`));

@@ -12,12 +12,13 @@ Format (positional, to keep the file small):
                             vendor_sell, trend_pct, supply_days,
                             best_day_buy, best_day_sell, best_day_gain_pct,
                             best_hour_buy, best_hour_sell, best_hour_gain_pct,
-                            de_value, de_index}, ... },
+                            de_value, de_index, de_skill}, ... },
       de = { {mat, min, max, chance_pct, mat, min, max, chance_pct, ...}, ... },
       mats = { [matId] = {name, normal price}, ... },
     }
 de_value is the expected AH value of the materials after the cut; de_index
-points into `de`, the shared list of disenchant outcomes.
+points into `de`, the shared list of disenchant outcomes; de_skill is the
+Enchanting skill needed (Classic rules).
 Missing values are nil. best_day_*: 0 = Monday; best_hour_*: local hour (0-23).
 flag: 1 = grey junk (never recommended), 2 = a vendor sells it for about the
       same or less (never worth buying on the AH).
@@ -76,7 +77,7 @@ def item_row(it, deal, sell, cut, de_index=None):
     for best in (it.get("best_day"), it.get("best_hour")):
         row += [best["buy"], best["sell"], int(round(best["gain"] * 100))] if best else [None] * 3
     if it.get("de_value"):
-        row += [it["de_value"], de_index]
+        row += [it["de_value"], de_index, it.get("de_skill")]
     while row and row[-1] is None:
         row.pop()
     return row

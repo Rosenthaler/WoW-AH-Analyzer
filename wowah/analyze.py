@@ -380,7 +380,8 @@ def add_disenchant(items, names, snapshot, cut, deals):
     liquid = {m for m in disenchant.MATERIALS if m in by_id and by_id[m]["sold_per_day"] >= MIN_SOLD_PER_DAY}
     existing = {d["key"]: i for i, d in enumerate(deals)}
     for it in items:  # random-suffix variants disenchant like their base item
-        results = disenchant.outcomes(names.get(str(it["id"]), {}))
+        meta = names.get(str(it["id"]), {})
+        results = disenchant.outcomes(meta)
         if not results:
             continue
         value = disenchant.value(results, prices, cut)
@@ -388,6 +389,7 @@ def add_disenchant(items, names, snapshot, cut, deals):
             continue
         it["de"] = [[m, lo, hi, round(c, 3)] for m, lo, hi, c in results]
         it["de_value"] = rint(value)
+        it["de_skill"] = disenchant.skill_needed(meta)
         cur = it["cur_min"]
         if cur is None or (it.get("vendor_buy") and cur >= it["vendor_buy"] * (1 - cut)):
             continue
@@ -406,6 +408,7 @@ def add_disenchant(items, names, snapshot, cut, deals):
                     spent += unit * n
                 profit_unit = value - spent / take
                 page.append({"key": it["key"], "de_value": rint(value), "limit": rint(page_limit),
+                             "skill": it["de_skill"],
                              "qty_cheap": qty, "suggest_qty": take, "cost": rint(spent),
                              "profit_unit": rint(profit_unit), "profit_total": rint(profit_unit * take),
                              "roi": round(profit_unit / (spent / take), 2), "mats_ok": mats_ok,

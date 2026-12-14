@@ -70,7 +70,11 @@
   </section>
   <section id="panel-de" class="panel">
     <p class="hint">Grønne, blå og lilla våben og rustninger, der ligger billigere på AH end det, materialerne fra en disenchant kan sælges for (forventet værdi efter 5 % AH-gebyr, ud fra chancerne). Køb dem, disenchant dem og sælg materialerne. Kræver Enchanting, men i WoW Forever kan alle items disenchantes fra skill 1. Den foreslår højst 20 stk. pr. vare, billigste auktioner først. Hold øje med hvor mange af hvert materiale der sælges om dagen, så du ikke køber flere end markedet kan tage.</p>
-    <label class="hint"><input type="checkbox" id="de-liquid" checked> Kun hvor materialerne sælger mindst én gang om dagen</label>
+    <div class="hint de-filters">
+      <label><input type="checkbox" id="de-liquid" checked> Kun hvor materialerne sælger mindst én gang om dagen</label>
+      <label>Mit enchanting-niveau <input type="number" id="de-skill" min="1" max="300" placeholder="alle" style="width:5em"></label>
+      <span class="muted">Tom = vis alle. Kravet følger Classic-reglerne (fx 200 for item level 56-60). Ifølge WoW Forever-guiden kan alle items disenchantes fra skill 1, så prøv én i spillet.</span>
+    </div>
     <p class="hint" id="de-total"></p>
     <div class="card table-wrap"><table id="t-de"></table></div>
   </section>

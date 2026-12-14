@@ -196,3 +196,5 @@ td:first-child { white-space: normal; min-width: 220px; }
 #recipe-wrap { margin-bottom: 14px; }
 .pill.loss { background: rgba(235,98,99,.14); color: var(--critical); }
 td.loss, .loss { color: var(--critical); }
+
+.de-filters { display: flex; flex-wrap: wrap; gap: .4rem 1.5rem; align-items: center; }

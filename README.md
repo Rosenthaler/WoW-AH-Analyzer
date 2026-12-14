@@ -75,6 +75,7 @@ til addonens `Data.lua`. Spillet læser den når du logger ind eller skriver `/r
 2. Dobbeltklik `AddOns\WoWAHTooltip\sync\Installer sync.cmd`. Den henter data med det samme og starter
    en skjult baggrundsopdatering, som også starter når Windows starter.
 3. I spillet: `/ahtt` viser status, `/ahtt off` og `/ahtt on` slår tooltip-linjerne fra og til.
+   `/ahtt enchant 81` sætter dit enchanting-niveau (items der kræver mere får ikke DISENCHANT), `/ahtt enchant` fjerner det.
    `/ahtt kort` viser kun dom, priser og salgspris (hold Shift for alt), `/ahtt lang` viser alt igen.
 
 Disenchant: for grønne, blå og lilla våben og rustninger beregnes hvad materialerne er værd på AH efter gebyr
