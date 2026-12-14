@@ -1,0 +1,110 @@
+﻿WoW AH Tooltip - guide
+======================
+
+En addon til WoW Forever, der viser auktionspriser og køb/salg-råd i tooltippen,
+giver et panel ved auktionshuset (køb billigt, flip, disenchant, post/cancel,
+regnskab, sniper, crafting, watchlist) og kan sende en besked til din telefon,
+når en vare kommer til salg til din pris.
+
+VIGTIGT: Priserne kommer fra EU, PvP-realmen, Alliance-auktionshuset. Spiller du
+et andet sted, passer tallene ikke.
+
+Addonen er kun til Windows (sync-scriptet er PowerShell, som er med i Windows).
+
+
+1. Installér addonen
+--------------------
+1. Højreklik zip-filen > Egenskaber > sæt flueben i "Fjern blokering" > OK.
+   (Ellers kan Windows blokere scriptet, fordi filen kommer fra internettet.)
+2. Pak zip-filen ud, så mappen WoWAHTooltip ligger her:
+     World of Warcraft\_forever_\Interface\AddOns\WoWAHTooltip
+   Inde i mappen skal der ligge WoWAHTooltip.toc direkte (ikke en mappe mere).
+3. Start spillet. Slå "WoW AH Tooltip" til under AddOns på karaktervalget.
+
+
+2. Installér sync (henter nye priser)
+-------------------------------------
+Addons kan ikke selv hente noget fra internettet. Et lille script på din PC
+henter de nyeste priser hver halve time og lægger dem i addonen.
+
+1. Åbn mappen WoWAHTooltip\sync og dobbeltklik "Installer sync.cmd".
+   Siger Windows "Windows beskyttede din pc", så tryk "Flere oplysninger" >
+   "Kør alligevel".
+2. Vinduet henter data med det samme og skriver "Done". Tryk en tast.
+
+Scriptet kører nu skjult i baggrunden og starter selv, når Windows starter.
+Det holder også addonen opdateret, så du får nye versioner automatisk.
+Loggen ligger i sync\sync.log. "Fjern sync.cmd" stopper det igen.
+
+Nye priser i spillet: spillet kan kun læse nye filer ved genindlæsning. Tryk
+knappen "Hent nye priser" øverst i AH-panelet (det samme som /reload).
+Panelets titel viser, hvor gamle priserne er.
+
+
+3. Telefon-alarmer med ntfy (valgfrit)
+--------------------------------------
+1. Installér appen "ntfy" på telefonen (gratis, Android og iPhone).
+2. Tryk + og skriv et emne (topic). Find selv på et langt, tilfældigt navn,
+   fx wowah-k7f3q9x2m4, for alle der kender navnet, kan læse beskederne.
+   Brug kun bogstaver, tal, - og _.
+3. Skriv i spillet:   /ahtt ntfy wowah-k7f3q9x2m4   (dit eget emne)
+4. Skriv /reload. Inden for et minut får du en testbesked på telefonen.
+
+Alarmerne sendes af sync-scriptet, så de kommer kun, mens din PC er tændt.
+Du får én besked, når prisen falder til din grænse, og en ny, hvis den falder
+yderligere 10 %, eller når den har været over grænsen igen.
+
+
+4. Watchlist (hvad du vil have besked om)
+-----------------------------------------
+Ved auktionshuset: fanen "Watchlist" i panelet.
+- "Tilføj vare": shift-klik varen (i tasken, på AH eller i chatten) ind i
+  feltet, skriv maks-pris og evt. antal, fx   80g   eller   45s x20
+  (x20 = kun når mindst 20 stk. er til salg).
+- Eller højreklik en vare i en af de andre faner; prisen er udfyldt.
+- Højreklik en vare i Watchlist-fanen for at fjerne den.
+Hver karakter har sin egen liste. Listen når sync-scriptet efter /reload eller
+logout.
+
+
+5. Panelet ved auktionshuset
+----------------------------
+Åbner sig selv ved siden af auktionshuset. Klik en vare = søg efter den på AH.
+  Køb nu      varer der er billigere end normalt lige nu
+  Sælg nu     varer der er dyrere end normalt: sælg hvis du har dem
+  Flip        køb under, sælg over
+  Disenchant  køb, disenchant og sælg materialerne med overskud
+  Sniper      "Scan hele AH" (højst hvert 15. min) finder opslag langt under
+              normalprisen og opdaterer "billigst nu" uden /reload
+  Crafting    opskrifter med overskud for dine fag
+  Post        sætter dine varer op til en god pris (ét klik pr. opslag)
+  Cancel      finder dine auktioner, der er underbudt, og annullerer dem
+  Regnskab    dine køb og salg fra AH-posten (åbn postkassen for at opdatere)
+  Watchlist   dine telefon-alarmer
+Ved postkassen: "Åbn al AH-post" og "Handelsvarer til <alt>".
+Knappen ved minimappen (eller /ahprof) åbner professions-vinduet med billigste
+vej til at levele et fag og overskud pr. opskrift.
+
+
+6. Kommandoer
+-------------
+  /ahtt                  status (hvor gamle priserne er)
+  /ahtt off  /  on       slå tooltip-linjerne fra/til
+  /ahtt kort  /  lang    kort eller fuld tooltip (hold Shift for fuld)
+  /ahtt panel            vis/skjul panelet ved auktionshuset
+  /ahtt enchant 150      dit enchanting-niveau (/ahtt enchant fjerner det)
+  /ahtt snipe 50         sniperens grænse i % af normalpris (standard 60)
+  /ahtt fag alle / mine  crafting for alle fag eller kun dine
+  /ahtt alt Navn         alt til "Handelsvarer til <alt>" ved postkassen
+  /ahtt watch            tilføj til watchlist (åbner feltet)
+  /ahtt ntfy <emne>      ntfy-emne til telefon-alarmer (/ahtt ntfy slår fra)
+  /ahprof                professions-vinduet
+
+
+Problemer?
+----------
+- "AH-data er X timer gammel": kører sync? Se sync\sync.log, eller kør
+  "Installer sync.cmd" igen.
+- Ingen testbesked på telefonen: tjek at emnet er stavet ens i appen og i
+  spillet, at du har skrevet /reload, og se sync\sync.log.
+- Post og Cancel kræver et klik pr. handling. Det er spillets regel.

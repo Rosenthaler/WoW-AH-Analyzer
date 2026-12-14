@@ -61,6 +61,9 @@ jobs:
           rm -rf _site && cp -r site _site
           # The in-game addon's code, so the sync script on the PC keeps it up to date.
           mkdir -p _site/addon && cp addon/WoWAHTooltip/WoWAHTooltip.lua addon/WoWAHTooltip/WoWAHTooltip.toc addon/WoWAHTooltip/Recipes.lua addon/WoWAHTooltip/Professions.lua addon/WoWAHTooltip/sync/sync.ps1 _site/addon/
+          # A zip to share the addon with others (the guide is inside).
+          (cd addon && zip -qr -X ../_site/addon/WoWAHTooltip.zip WoWAHTooltip -x '*/sync.log' '*.download' '*/alarms.json')
+          cp addon/WoWAHTooltip/Guide.txt _site/addon/Guide.txt
           # Cache-bust so browsers pick up new code right after a deploy.
           sed -i "s/app\.js\"/app.js?v=${GITHUB_SHA::8}\"/; s/style\.css\"/style.css?v=${GITHUB_SHA::8}\"/" _site/index.html
           python -m wowah.analyze

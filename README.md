@@ -73,12 +73,11 @@ været over grænsen igen, eller når den falder yderligere 10 %.
 
 Uden `NTFY_TOPIC` står alarmerne kun i kørslens log.
 
-Du kan også tilføje varer fra spillet: fanen **Watchlist** i AH-panelet (*Tilføj vare*, eller højreklik en vare i de
-andre faner, eller `/ahtt watch Black Lotus 80g`). Efter `/reload` eller logout sender sync-scriptet listen til en
-markeret sektion nederst i `watchlist.txt` (resten af filen røres ikke). Det kræver én gang et GitHub-token:
-GitHub → Settings → Developer settings → Fine-grained tokens, kun dette repository, *Contents: Read and write*.
-Kør `powershell -ExecutionPolicy Bypass -File "...\AddOns\WoWAHTooltip\sync\sync.ps1" -SetToken` og indsæt det.
-Tokenet gemmes krypteret for din Windows-bruger i `%LOCALAPPDATA%\WoWAHTooltip`.
+Addonen har også sine egne alarmer, som ikke bruger repoet: fanen **Watchlist** i AH-panelet (*Tilføj vare*,
+højreklik en vare i de andre faner, eller `/ahtt watch <shift-klik vare> 80g`), én liste pr. karakter.
+`/ahtt ntfy <emne>` vælger ntfy-emnet. Sync-scriptet på PC'en læser listen efter `/reload` eller logout,
+tjekker den mod hver ny prisfil og sender selv beskeden til emnet. Det virker kun mens PC'en er tændt,
+men kræver intet GitHub-token, så andre kan bruge addonen (se `addon/WoWAHTooltip/Guide.txt`).
 
 ## Addon: priser i spillets tooltip
 

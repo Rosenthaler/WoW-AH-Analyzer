@@ -662,9 +662,11 @@ mailEvents:RegisterEvent("MAIL_INBOX_UPDATE")
 mailEvents:SetScript("OnEvent", function() Trade:ReadMail() end)
 
 -- ---------- Watchlist (phone alarms) ----------
--- Stored in WoWAHTooltipDB.watch. WoWAHTooltipDB.watchLines holds the same
--- list as watchlist.txt lines; the sync script on the PC copies them to the
--- repository (SavedVariables are written on /reload and logout).
+-- One list per character in WoWAHTooltipDB.watchChars["Name-Realm"].
+-- WoWAHTooltipDB.watchLines holds all characters' entries as
+-- "key;maxprice;minqty;name;character" for the sync script on the PC, which
+-- checks them against each new price file and pushes to WoWAHTooltipDB.ntfy
+-- (an ntfy.sh topic). The game writes SavedVariables on /reload and logout.
 local Watch = {}
 
 local function parseMoney(text)
@@ -682,19 +684,33 @@ local function plainMoney(copper)
   return out ~= "" and out or "1c"
 end
 
+local function charKey()
+  return (UnitName and UnitName("player") or "?") .. "-" .. (GetRealmName and GetRealmName() or "?")
+end
+
 function Watch:List()
-  WoWAHTooltipDB.watch = WoWAHTooltipDB.watch or {}
-  return WoWAHTooltipDB.watch
+  local all = WoWAHTooltipDB.watchChars or {}
+  WoWAHTooltipDB.watchChars = all
+  local me = charKey()
+  if not all[me] then
+    -- Version 1.4 kept one shared list: it becomes the first character's list.
+    all[me] = WoWAHTooltipDB.watch or {}
+    WoWAHTooltipDB.watch = nil
+  end
+  return all[me]
 end
 
 -- watchlist.txt lines: "13468 80g x20  # Black Lotus"
 function Watch:Save()
+  self:List()
   local lines = {}
-  for _, w in ipairs(self:List()) do
-    local line = w.item .. " " .. plainMoney(w.price) .. ((w.qty or 1) > 1 and (" x" .. w.qty) or "")
-    if w.item ~= w.name then line = line .. "  # " .. w.name end
-    lines[#lines + 1] = line
+  for char, list in pairs(WoWAHTooltipDB.watchChars) do
+    for _, w in ipairs(list) do
+      lines[#lines + 1] = table.concat({ w.item, w.price, w.qty or 1,
+        (tostring(w.name):gsub("[;\"\\]", "")), (char:gsub("[;\"\\]", "")) }, ";")
+    end
   end
+  table.sort(lines)
   WoWAHTooltipDB.watchLines = lines
   WoWAHTooltipDB.watchAt = time()
 end
@@ -733,7 +749,10 @@ function Watch:Parse(text)
     else
       local _, cachedLink = GetItemInfo(rest)
       local id = cachedLink and tonumber(cachedLink:match("item:(%d+)"))
-      key, name = id and tostring(id) or rest, rest
+      if not id then
+        return nil, "Kender ikke \"" .. rest .. "\". Shift-klik varen ind i feltet, eller højreklik den i en fane."
+      end
+      key, name = tostring(id), rest
     end
   end
   return { item = key, name = name or key, price = price, qty = qty }
@@ -752,7 +771,7 @@ function Watch:Add(text)
   list[#list + 1] = w
   self:Save()
   print(string.format("|cff66ccffAH Tooltip:|r %s er på watchlist: besked når den er til salg til %s%s. "
-    .. "Den når telefon-alarmerne efter /reload eller logout.",
+    .. (WoWAHTooltipDB.ntfy and "Telefonen får den efter /reload eller logout." or "Sæt telefon-alarm op med /ahtt ntfy <emne>."),
     w.name, money(w.price), (w.qty or 1) > 1 and (" (mindst " .. w.qty .. " stk.)") or ""))
   return true
 end
@@ -797,7 +816,7 @@ function Watch:Rows()
   return rows
 end
 
-StaticPopupDialogs.WOWAH_WATCH_ADD = {
+local WATCH_POPUP = {
   text = "Tilføj til watchlist (telefon-alarm):\nnavn eller shift-klik varen, maks-pris og evt. antal\nfx  Black Lotus 80g   eller   Runecloth 45s x20",
   button1 = ACCEPT or "OK",
   button2 = CANCEL or "Annuller",
@@ -827,6 +846,7 @@ StaticPopupDialogs.WOWAH_WATCH_ADD = {
   whileDead = true,
   hideOnEscape = true,
 }
+if StaticPopupDialogs then StaticPopupDialogs.WOWAH_WATCH_ADD = WATCH_POPUP end
 
 -- text: prefilled, e.g. "Black Lotus 80g".
 function Watch:Ask(text)
@@ -1346,7 +1366,8 @@ function Panel:Refresh()
     extra = string.format("\nNetto (salg minus køb): i dag %s, 7 dage %s, 30 dage %s", net(1), net(7), net(30))
   end
   if tab.key == "watch" then
-    extra = "\nNår telefonen efter /reload eller logout (sync-scriptet sender listen til GitHub)."
+    extra = WoWAHTooltipDB.ntfy and ("\nAlarmer til ntfy-emnet " .. WoWAHTooltipDB.ntfy .. " efter /reload eller logout, mens PC'en er tændt.")
+      or "\nIngen telefon endnu: /ahtt ntfy <emne> (se guiden)."
   end
   if (tab.key == "post" or tab.key == "cancel") and not hasModernAH() then
     f.footer:SetText("Post og Cancel virker kun med det nye auktionshus (C_AuctionHouse), som spillet ikke har her.")
@@ -1559,6 +1580,18 @@ SlashCmdList.WOWAHTOOLTIP = function(msg)
     local rest = raw:match("^%a+%s+(.+)")
     if rest then Watch:Add(rest) else Watch:Ask("") end
     if Panel.frame and Panel.frame:IsShown() then Panel:Refresh() end
+    return
+  elseif msg:match("^ntfy") then
+    local topic = raw:match("^%a+%s+(%S+)")
+    if topic and not topic:match("^[%w_%-]+$") then
+      print("|cff66ccffAH Tooltip:|r Emnet må kun have bogstaver, tal, - og _.")
+      return
+    end
+    WoWAHTooltipDB.ntfy = topic
+    Watch:Save()
+    print(topic and ("|cff66ccffAH Tooltip:|r Telefon-alarmer går til ntfy-emnet " .. topic
+      .. ". Skriv /reload, så sender sync-scriptet en testbesked inden for et minut.")
+      or "|cff66ccffAH Tooltip:|r Telefon-alarmer slået fra.")
     return
   elseif msg == "panel" then
     Panel:Toggle()
