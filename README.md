@@ -131,6 +131,21 @@ Ved postkassen kommer et lille vindue: *Åbn al AH-post* tager penge og varer fr
 regnskabet først), og *Handelsvarer til <alt>* lægger op til 12 handelsvarer i et brev til din alt (`/ahtt alt Navn`),
 som du så sender.
 
+### Professions-vinduet
+
+Knappen ved minimappen (eller `/ahprof`) åbner et vindue, hvor du vælger et fag:
+
+- **Leveling**: den billigste vej fra dit skill til 300. For hvert skill-point vælges den opskrift, der giver point
+  billigst (materialer til AH-normalpris eller vendorpris minus vendorprisen for det du laver; gul/grøn regnes med
+  Classic-chancen for et point). Opskrifter med cooldown bruges ikke. *Medtag opskrifter du kan købe* tager også
+  vendor- og AH-opskrifter med og lægger deres pris til.
+- **Tjen penge**: profit pr. craft og pr. dag (AH-salg efter cut), med filter for kendte eller alle opskrifter.
+
+Klik på en linje for materialer og hvor du lærer opskriften (træner, vendor med faktion og pris, drop med %, quest).
+Addonen ser hvilke opskrifter du kender, når du har åbnet dit fag-vindue én gang. Opskriftsdata ligger i
+`Recipes.lua`, bygget af `wowah/recipe_export.py` fra en Wowhead-udtræk i `wowah/recipes_forever.json.gz`
+(Wowhead afviser scripts, så udtrækket laves i en browser).
+
 Sync-scriptet holder også selve addonens kode opdateret fra dashboardet (`addon/` på GitHub Pages).
 Ny kode bruges efter `/reload`.
 

@@ -36,6 +36,8 @@ function Write-Log($msg) {
 function Update-Code {
     $files = @(
         @{ Name = 'WoWAHTooltip.lua'; Dir = $AddonDir; Check = 'WoWAH_Data' },
+        @{ Name = 'Recipes.lua'; Dir = $AddonDir; Check = 'WoWAH_Recipes = {' },
+        @{ Name = 'Professions.lua'; Dir = $AddonDir; Check = 'WoWAHProf' },
         @{ Name = 'WoWAHTooltip.toc'; Dir = $AddonDir; Check = '## Interface:' },
         @{ Name = 'sync.ps1'; Dir = $PSScriptRoot; Check = 'function Sync-Once' }
     )
