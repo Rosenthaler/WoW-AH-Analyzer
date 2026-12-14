@@ -1287,15 +1287,24 @@ mailShow:SetScript("OnEvent", function()
   if MailFrame then C_Timer.After(0, function() Mail:Show() end) end
 end)
 
+-- After a full AH scan: is the item still for sale at or under the row's max price?
+local function stillCheap(r)
+  local items = WoWAH_Data and WoWAH_Data.items
+  local d = items and type(r[1]) == "number" and items[r[1]]
+  if not (WoWAH_Data.liveAt and d and r[5]) then return true end
+  return d[CUR_MIN] ~= nil and d[CUR_MIN] <= r[5]
+end
+
 function Panel:Rows()
   local tab = TABS[self.tab]
   if tab.rows then return tab.rows() end
   local lists = WoWAH_Data and WoWAH_Data.lists
   local all = (lists and lists[tab.key]) or {}
-  if not tab.filter then return all end
+  local live = (tab.key == "buy" or tab.key == "de") and WoWAH_Data and WoWAH_Data.liveAt
+  if not tab.filter and not live then return all end
   local out = {}
   for _, r in ipairs(all) do
-    if tab.filter(r) then out[#out + 1] = r end
+    if (not tab.filter or tab.filter(r)) and (not live or stillCheap(r)) then out[#out + 1] = r end
   end
   return out
 end
@@ -1303,6 +1312,7 @@ end
 function Panel:Refresh()
   local f, tab = self.frame, TABS[self.tab]
   local liveMin = WoWAH_Data and WoWAH_Data.liveAt and math.floor((time() - WoWAH_Data.liveAt) / 60)
+  if f.scan then f.scan:SetText(Trade.snipe.busy and "Scanner …" or "Scan AH") end
   f.title:SetText("AH-analyse  |cff999999data " .. ageText()
     .. (liveMin and string.format(", AH-scan for %d min siden", liveMin) or "") .. "|r")
   for i, b in ipairs(f.tabs) do
@@ -1393,7 +1403,7 @@ function Panel:Create()
     f.CloseButton:HookScript("OnClick", function() WoWAHTooltipDB.panelHidden = true end)
   end
   local title = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-  title:SetPoint("TOP", f, "TOP", 0, -5)
+  title:SetPoint("TOPLEFT", f, "TOPLEFT", 12, -5)
   title:SetText("AH-analyse")
   f.title = title
 
@@ -1412,6 +1422,24 @@ function Panel:Create()
   end)
   reload:SetScript("OnLeave", function() GameTooltip:Hide() end)
   f.reload = reload
+
+  -- Full AH scan (the same as the Sniper tab): live "cheapest now" everywhere.
+  local scan = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+  scan:SetSize(90, 18)
+  scan:SetPoint("RIGHT", reload, "LEFT", -4, 0)
+  scan:SetText("Scan AH")
+  scan:SetScript("OnClick", function() Trade:SnipeScan() end)
+  scan:SetScript("OnEnter", function(self)
+    GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+    GameTooltip:AddLine("Scan AH")
+    GameTooltip:AddLine("Scanner hele auktionshuset nu (spillet tillader det hvert 15. minut). "
+      .. "Opdaterer billigst nu og antal i tooltips og faner, fjerner udsolgte køb og fylder Sniper-fanen.", 1, 1, 1, true)
+    local left = SNIPE_COOLDOWN - (time() - (WoWAHTooltipDB.snipeAt or 0))
+    if left > 0 then GameTooltip:AddLine(string.format("Klar om %d min.", math.ceil(left / 60)), 1, 0.6, 0.2) end
+    GameTooltip:Show()
+  end)
+  scan:SetScript("OnLeave", function() GameTooltip:Hide() end)
+  f.scan = scan
 
   f.tabs = {}
   for i, tab in ipairs(TABS) do
