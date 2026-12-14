@@ -22,6 +22,13 @@ class Outcomes(unittest.TestCase):
         self.assertEqual(de.outcomes({"quality": 4, "class": "Armor", "req": 45}), [(de.LARGE_RADIANT, 2, 4, 1.0)])
         self.assertEqual(de.outcomes({"quality": 4, "class": "Armor", "req": 60}), [(de.NEXUS_CRYSTAL, 1, 1, 1.0)])
 
+    def test_flagged_items(self):
+        wand = {"quality": 2, "class": "Weapon", "req": 13}
+        self.assertIsNone(de.outcomes({**wand, "wflags": 24580}))            # Greater Magic Wand
+        self.assertIsNotNone(de.outcomes({**wand, "wflags": 16388}))         # Ember Wand
+        self.assertIsNone(de.outcomes({**wand, "craft": [{"sk": 333}]}))      # not checked yet, made by enchanter
+        self.assertIsNotNone(de.outcomes({**wand, "craft": [{"sk": 165}]}))
+
     def test_not_disenchantable(self):
         self.assertIsNone(de.outcomes({"quality": 1, "class": "Armor", "req": 20}))
         self.assertIsNone(de.outcomes({"quality": 2, "class": "Consumable", "req": 20}))

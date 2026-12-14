@@ -57,6 +57,22 @@ ARMOR, WEAPON = "Armor", "Weapon"
 WOWHEAD_CLASS = {2: WEAPON, 4: ARMOR}
 
 
+# Wowhead's flags2 bit set on items the game won't disenchant (enchanter-made
+# wands and rods: Greater Magic Wand, Runed Golden Rod ...). Ember Wand, a
+# normal disenchantable wand, has 16388 (0x4004); Greater Magic Wand 24580 (0x6004).
+NO_DISENCHANT_FLAG = 0x2000
+ENCHANTING = 333
+
+
+def can_disenchant(meta):
+    flags = meta.get("wflags")
+    if flags is not None:
+        return not flags & NO_DISENCHANT_FLAG
+    # Not checked on Wowhead yet: enchanter-made weapons (wands) can't be disenchanted.
+    made_by_enchanter = any(r.get("sk") == ENCHANTING for r in meta.get("craft") or ())
+    return not (made_by_enchanter and item_kind(meta) == WEAPON)
+
+
 def item_kind(meta):
     cls = meta.get("class") or WOWHEAD_CLASS.get(meta.get("wcls"))
     return cls if cls in (ARMOR, WEAPON) else None
@@ -80,7 +96,7 @@ def bracket(level):
 def outcomes(meta):
     """[(material id, min qty, max qty, chance)] or None if it can't be disenchanted."""
     quality, kind, level = meta.get("quality"), item_kind(meta), level_for(meta)
-    if quality not in (2, 3, 4) or not kind or not level:
+    if quality not in (2, 3, 4) or not kind or not level or not can_disenchant(meta):
         return None
     row = bracket(level)
     if not row:

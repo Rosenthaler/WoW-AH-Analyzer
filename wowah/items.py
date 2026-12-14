@@ -203,8 +203,9 @@ def update(api, data_dir, rows, now_ts, log=print):
 
 
 VENDOR_SECONDS = 240
-WHX_VERSION = 5  # 2: also stores crafting recipes, 3: with spell names, 4: re-check after patch,
-                 # 5: Forever item level, required level and class (for disenchanting)
+WHX_VERSION = 6  # 2: also stores crafting recipes, 3: with spell names, 4: re-check after patch,
+                 # 5: Forever item level, required level and class (for disenchanting),
+                 # 6: Wowhead item flags (some items can't be disenchanted)
 WHX_MAX_AGE = 7 * 86400  # Forever patches change vendor prices: re-check weekly
 
 
@@ -266,6 +267,8 @@ def update_vendor_info(api, cache, now_ts, log=print, wanted=None):
                     entry["vendor"] = info["vendor"]
                 if info.get("cls") is not None:
                     entry["wcls"] = info["cls"]
+                if info.get("flags2") is not None:
+                    entry["wflags"] = info["flags2"]
                 if info.get("req"):
                     entry["req"] = info["req"]
                 if info.get("ilvl"):
