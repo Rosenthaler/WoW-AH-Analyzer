@@ -336,6 +336,331 @@ end
 -- search when it is installed, otherwise Blizzard's own search).
 -- ===================================================================
 local Panel = {}
+
+-- ===================================================================
+-- Selling tools: Post (list bag items at the right price), Cancel (find
+-- undercut auctions) and Regnskab (own purchases and sales from AH mail).
+-- Posting and cancelling need a click per auction (the game requires it).
+-- Uses the modern auction house API (C_AuctionHouse).
+-- ===================================================================
+local Trade = { scan = {}, queue = {}, busy = nil }
+local POST_DURATION = 2          -- 1 = 12 h, 2 = 24 h, 3 = 48 h
+local MIN_OF_NORMAL = 0.8        -- never post below 80 % of the normal price ...
+local MAX_OF_NORMAL = 3          -- ... nor undercut down from silly prices above 3x normal
+local SCAN_TIMEOUT = 6
+local MAIL_DAYS = 30             -- AH mails last 30 days
+
+local function hasModernAH()
+  return C_AuctionHouse and C_AuctionHouse.PostItem and C_AuctionHouse.SendSearchQuery and true or false
+end
+
+local function itemData(itemID, link)
+  local items = WoWAH_Data and WoWAH_Data.items
+  if not items then return nil end
+  local vkey = variantKey(itemID, link)
+  return (vkey and items[vkey]) or items[itemID]
+end
+
+-- Lowest and highest acceptable listing price for an item, from the analysis.
+local function priceLimits(d, cut)
+  local market = d[MARKET]
+  local floor = math.floor(market * MIN_OF_NORMAL)
+  if d[VENDOR_SELL] then floor = math.max(floor, math.ceil(d[VENDOR_SELL] / (1 - cut)) + 1) end
+  return floor, market * MAX_OF_NORMAL
+end
+
+-- Price to list at, given the cheapest competing unit price (nil if none).
+function Trade.pickPrice(d, cheapest, cut)
+  local floor, ceiling = priceLimits(d, cut)
+  local market = d[MARKET]
+  if not cheapest then
+    return math.max(d[SELL_ABOVE] or market, floor), "ingen andre sælger den"
+  end
+  if cheapest < floor then
+    return math.max(market, floor), "billigste er under minimum: sat til normalpris"
+  end
+  if cheapest > ceiling then
+    return math.floor(ceiling), "billigste er meget dyr: sat til 3x normalpris"
+  end
+  return cheapest - 1, "underbyder billigste med 1c"
+end
+
+-- ---------- live search queue ----------
+local sorts = { { sortOrder = Enum and Enum.AuctionHouseSortOrder and Enum.AuctionHouseSortOrder.Price or 0, reverseSort = false } }
+
+local function cheapestOther(itemID, itemKey)
+  -- Commodities
+  local n = C_AuctionHouse.GetNumCommoditySearchResults and C_AuctionHouse.GetNumCommoditySearchResults(itemID) or 0
+  if n > 0 then
+    for i = 1, n do
+      local r = C_AuctionHouse.GetCommoditySearchResultInfo(itemID, i)
+      if r and (r.numOwnerItems or 0) < (r.quantity or 0) then return r.unitPrice, true end
+    end
+    return nil, true
+  end
+  n = C_AuctionHouse.GetNumItemSearchResults and C_AuctionHouse.GetNumItemSearchResults(itemKey) or 0
+  for i = 1, n do
+    local r = C_AuctionHouse.GetItemSearchResultInfo(itemKey, i)
+    if r and not r.containsOwnerItem and r.buyoutAmount then
+      return math.floor(r.buyoutAmount / math.max(1, r.quantity or 1)), false
+    end
+  end
+  return nil, false
+end
+
+function Trade:NextScan()
+  if self.busy or #self.queue == 0 then return end
+  local job = table.remove(self.queue, 1)
+  self.busy = job
+  job.itemKey = job.itemKey or C_AuctionHouse.MakeItemKey(job.itemID)
+  C_AuctionHouse.SendSearchQuery(job.itemKey, sorts, true)
+  local this = job
+  C_Timer.After(SCAN_TIMEOUT, function()
+    if Trade.busy == this then Trade:Finish(this, true) end
+  end)
+end
+
+function Trade:Finish(job, timedOut)
+  self.busy = nil
+  local cheapest, commodity
+  if not timedOut then cheapest, commodity = cheapestOther(job.itemID, job.itemKey) end
+  self.scan[job.itemID] = { at = time(), cheapest = cheapest, commodity = commodity, failed = timedOut }
+  if job.done then job.done(cheapest, timedOut) end
+  if Panel.frame and Panel.frame:IsShown() then Panel:Refresh() end
+  C_Timer.After(0.3, function() Trade:NextScan() end)
+end
+
+function Trade:Scan(itemID, itemKey, done)
+  table.insert(self.queue, { itemID = itemID, itemKey = itemKey, done = done })
+  self:NextScan()
+end
+
+local searchEvents = CreateFrame("Frame")
+searchEvents:RegisterEvent("COMMODITY_SEARCH_RESULTS_UPDATED")
+searchEvents:RegisterEvent("ITEM_SEARCH_RESULTS_UPDATED")
+searchEvents:RegisterEvent("OWNED_AUCTIONS_UPDATED")
+searchEvents:SetScript("OnEvent", function(_, event, arg)
+  if event == "OWNED_AUCTIONS_UPDATED" then
+    Trade:ReadOwned()
+    return
+  end
+  local job = Trade.busy
+  if not job then return end
+  local id = event == "COMMODITY_SEARCH_RESULTS_UPDATED" and arg or (type(arg) == "table" and arg.itemID)
+  if id == job.itemID then Trade:Finish(job, false) end
+end)
+
+-- ---------- Post ----------
+-- Bag items the analysis knows and the AH accepts, one row per item id.
+function Trade:PostRows()
+  local rows, byId = {}, {}
+  if not (C_Container and C_Container.GetContainerNumSlots and ItemLocation) then return rows end
+  local cut = (WoWAH_Data and WoWAH_Data.cut) or 0.05
+  for bag = 0, (NUM_BAG_SLOTS or 4) do
+    for slot = 1, C_Container.GetContainerNumSlots(bag) do
+      local info = C_Container.GetContainerItemInfo(bag, slot)
+      if info and info.itemID and not info.isBound then
+        local d = itemData(info.itemID, info.hyperlink)
+        local loc = ItemLocation:CreateFromBagAndSlot(bag, slot)
+        if d and d[MARKET] and d[FLAG] ~= 1 and (not C_AuctionHouse.IsSellItemValid
+            or C_AuctionHouse.IsSellItemValid(loc, false)) then
+          local row = byId[info.itemID]
+          if not row then
+            local name, _, quality = GetItemInfo(info.hyperlink or info.itemID)
+            row = { info.itemID, name or ("Item " .. info.itemID), quality or 1, 0, d = d, locs = {}, cut = cut }
+            byId[info.itemID] = row
+            rows[#rows + 1] = row
+          end
+          if row.isCommodity == nil and C_AuctionHouse.GetItemCommodityStatus and Enum and Enum.ItemCommodityStatus then
+            row.isCommodity = C_AuctionHouse.GetItemCommodityStatus(loc) == Enum.ItemCommodityStatus.Commodity
+          end
+          row[4] = row[4] + (info.stackCount or 1)
+          row.locs[#row.locs + 1] = { loc = loc, count = info.stackCount or 1 }
+        end
+      end
+    end
+  end
+  table.sort(rows, function(a, b) return (a.d[MARKET] * a[4]) > (b.d[MARKET] * b[4]) end)
+  for _, row in ipairs(rows) do
+    local s = self.scan[row[1]]
+    if s and not s.failed then
+      row.price, row.why = Trade.pickPrice(row.d, s.cheapest, row.cut)
+      row.commodity = row.isCommodity
+      if row.commodity == nil then row.commodity = s.commodity end
+    end
+  end
+  return rows
+end
+
+function Trade:ScanAll(rows)
+  for _, row in ipairs(rows) do
+    if not self.scan[row[1]] or time() - self.scan[row[1]].at > 300 then
+      self:Scan(row[1])
+    end
+  end
+end
+
+-- Must be called from a click: the game only allows posting on a hardware event.
+function Trade:PostNext(rows)
+  for _, row in ipairs(rows) do
+    if row.price and not row.posted then
+      local first = row.locs[1]
+      local ok, err
+      if row.commodity then
+        ok, err = pcall(C_AuctionHouse.PostCommodity, first.loc, POST_DURATION, row[4], row.price)
+      else
+        ok, err = pcall(C_AuctionHouse.PostItem, first.loc, POST_DURATION, first.count, nil, row.price * first.count)
+      end
+      row.posted = true
+      self.scan[row[1]] = nil  -- re-scan before posting it again
+      print(string.format("|cff66ccffAH Tooltip:|r %s %s x%d à %s", ok and "Satte op:" or "Kunne ikke sætte op:",
+        row[2], row.commodity and row[4] or first.count, money(row.price)) .. (ok and "" or (" (" .. tostring(err) .. ")")))
+      return true
+    end
+  end
+  print("|cff66ccffAH Tooltip:|r Intet klar til at sætte op. Tryk Scan først.")
+  return false
+end
+
+-- ---------- Cancel ----------
+Trade.owned = {}
+
+function Trade:QueryOwned()
+  if C_AuctionHouse.QueryOwnedAuctions then C_AuctionHouse.QueryOwnedAuctions(sorts) end
+end
+
+function Trade:ReadOwned()
+  local owned = {}
+  local n = C_AuctionHouse.GetNumOwnedAuctions and C_AuctionHouse.GetNumOwnedAuctions() or 0
+  for i = 1, n do
+    local a = C_AuctionHouse.GetOwnedAuctionInfo(i)
+    if a and a.status == 0 and a.itemKey and a.buyoutAmount then  -- 0 = active
+      local name, _, quality = GetItemInfo(a.itemLink or a.itemKey.itemID)
+      owned[#owned + 1] = { a.itemKey.itemID, name or ("Item " .. a.itemKey.itemID), quality or 1, a.quantity or 1,
+        auctionID = a.auctionID, itemKey = a.itemKey, unit = math.floor(a.buyoutAmount / math.max(1, a.quantity or 1)) }
+    end
+  end
+  self.owned = owned
+  if Panel.frame and Panel.frame:IsShown() then Panel:Refresh() end
+end
+
+function Trade:CancelRows()
+  for _, row in ipairs(self.owned) do
+    local s = self.scan[row[1]]
+    row.cheapest = s and s.cheapest
+    row.scanned = s ~= nil
+    row.undercut = s and s.cheapest and s.cheapest < row.unit or false
+  end
+  return self.owned
+end
+
+function Trade:ScanOwned()
+  local seen = {}
+  for _, row in ipairs(self.owned) do
+    if not seen[row[1]] then
+      seen[row[1]] = true
+      self.scan[row[1]] = nil
+      self:Scan(row[1], row.itemKey)
+    end
+  end
+end
+
+-- Must be called from a click.
+function Trade:CancelNext()
+  for i, row in ipairs(self:CancelRows()) do
+    if row.undercut and not row.cancelled then
+      local ok, err = pcall(C_AuctionHouse.CancelAuction, row.auctionID)
+      row.cancelled = true
+      print(string.format("|cff66ccffAH Tooltip:|r %s %s (din pris %s, billigste %s)",
+        ok and "Annullerede" or "Kunne ikke annullere", row[2], money(row.unit), money(row.cheapest))
+        .. (ok and "" or (" (" .. tostring(err) .. ")")))
+      return true
+    end
+  end
+  print("|cff66ccffAH Tooltip:|r Ingen underbudte auktioner. Tryk Scan for at tjekke igen.")
+  return false
+end
+
+-- ---------- Regnskab (ledger) ----------
+-- Every AH invoice mail is stored once: sales ("seller") and purchases ("buyer").
+local function ledger()
+  WoWAHTooltipDB.ledger = WoWAHTooltipDB.ledger or {}
+  return WoWAHTooltipDB.ledger
+end
+
+function Trade:ReadMail()
+  if not (GetInboxNumItems and GetInboxInvoiceInfo) then return end
+  local log, added = ledger(), 0
+  local now = time()
+  for i = 1, GetInboxNumItems() do
+    local _, _, _, subject, mailMoney, _, daysLeft = GetInboxHeaderInfo(i)
+    local invoiceType, itemName, _, bid, _, deposit, consignment, _, _, _, count = GetInboxInvoiceInfo(i)
+    if (invoiceType == "seller" or invoiceType == "buyer") and itemName and daysLeft then
+      -- When the mail arrived: AH mail lasts 30 days. Same mail = same hour (± 1).
+      local when = now - math.floor((MAIL_DAYS - daysLeft) * 86400)
+      local base = table.concat({ invoiceType, itemName, bid or 0, count or 1 }, "|") .. "|"
+      local hour = math.floor(when / 3600 + 0.5)
+      local known = log[base .. hour] or log[base .. (hour - 1)] or log[base .. (hour + 1)]
+      if not known then
+        local gold = bid or 0
+        if invoiceType == "seller" then
+          -- What the sale paid out: the mail's money, or from the invoice once the money is taken.
+          gold = (mailMoney and mailMoney > 0) and mailMoney or ((bid or 0) - (consignment or 0) + (deposit or 0))
+        end
+        log[base .. hour] = { t = when, kind = invoiceType == "seller" and "s" or "b", name = itemName,
+          n = count or 1, gold = gold }
+        added = added + 1
+      end
+    end
+  end
+  if added > 0 then
+    print(string.format("|cff66ccffAH Tooltip:|r Regnskab: %d nye AH-handler fra posten.", added))
+    if Panel.frame and Panel.frame:IsShown() then Panel:Refresh() end
+  end
+end
+
+-- Totals for the last `days` days: sales income, purchase cost.
+function Trade:Totals(days)
+  local since, sold, bought = time() - days * 86400, 0, 0
+  for _, e in pairs(ledger()) do
+    if e.t >= since then
+      if e.kind == "s" then sold = sold + e.gold else bought = bought + e.gold end
+    end
+  end
+  return sold, bought
+end
+
+-- Per item over the last 30 days: units and gold sold and bought, and the
+-- result (sales minus what the sold units cost, at the average purchase price).
+function Trade:LedgerRows()
+  local since, by = time() - 30 * 86400, {}
+  for _, e in pairs(ledger()) do
+    if e.t >= since then
+      local r = by[e.name]
+      if not r then
+        r = { e.name, e.name, 1, soldN = 0, soldG = 0, boughtN = 0, boughtG = 0 }
+        by[e.name] = r
+      end
+      if e.kind == "s" then r.soldN, r.soldG = r.soldN + e.n, r.soldG + e.gold
+      else r.boughtN, r.boughtG = r.boughtN + e.n, r.boughtG + e.gold end
+    end
+  end
+  local rows = {}
+  for _, r in pairs(by) do
+    local _, _, quality = GetItemInfo(r[2])
+    r[3] = quality or 1
+    local cost = r.boughtN > 0 and r.boughtG / r.boughtN * math.min(r.soldN, r.boughtN) or 0
+    r.result = r.soldN > 0 and (r.soldG - cost) or nil  -- nil: bought, not sold yet
+    rows[#rows + 1] = r
+  end
+  table.sort(rows, function(a, b) return (a.result or -1e15) > (b.result or -1e15) end)
+  return rows
+end
+
+local mailEvents = CreateFrame("Frame")
+mailEvents:RegisterEvent("MAIL_INBOX_UPDATE")
+mailEvents:SetScript("OnEvent", function() Trade:ReadMail() end)
+
 local ROWS, ROW_H, WIDTH = 16, 20, 560
 local SELL_TO = { "AH", "Vendor", "DE" }
 local QCOLOR = { [0] = "9d9d9d", "ffffff", "1eff00", "0070dd", "a335ee", "ff8000" }
@@ -376,6 +701,45 @@ local TABS = {
              { "Betal højst", 100, function(r) return short(r[5]) end },
              { "Profit i alt", 110, function(r) return "|cff33ff33" .. short(r[6]) .. "|r" end },
              { "Ench.", 50, function(r) return r[9] or "–" end } } },
+  { key = "post", title = "Post", hint = "Dine varer i tasken. Scan tjekker AH live, Post sætter næste op (ét klik pr. opslag, 24 t).",
+    rows = function() Panel.postRows = Trade:PostRows(); return Panel.postRows end,
+    onShow = function() Trade:ScanAll(Trade:PostRows()) end,
+    buttons = { { "Scan", function() Trade:ScanAll(Panel.postRows or Trade:PostRows()) end },
+                { "Post næste", function() Trade:PostNext(Panel.postRows or Trade:PostRows()); Panel:Refresh() end } },
+    cols = { { "Antal", 50, function(r) return r[4] end },
+             { "Normalpris", 95, function(r) return short(r.d[MARKET]) end },
+             { "Sæt op til", 95, function(r)
+                 if r.posted then return "|cff999999sat op|r" end
+                 local sc = Trade.scan[r[1]]
+                 if not sc then return "|cff999999scanner …|r" end
+                 if sc.failed then return "|cffff5555intet svar|r" end
+                 return "|cff33ff33" .. short(r.price) .. "|r" end },
+             { "Billigste", 95, function(r)
+                 local sc = Trade.scan[r[1]]
+                 return sc and not sc.failed and (sc.cheapest and short(sc.cheapest) or "ingen") or "" end } } },
+  { key = "cancel", title = "Cancel", hint = "Dine auktioner. Røde er underbudt. Annuller næste (ét klik pr. auktion; depositum går tabt).",
+    rows = function() Panel.cancelRows = Trade:CancelRows(); return Panel.cancelRows end,
+    onShow = function() Trade:QueryOwned(); C_Timer.After(1, function() Trade:ScanOwned() end) end,
+    buttons = { { "Scan", function() Trade:QueryOwned(); C_Timer.After(1, function() Trade:ScanOwned() end) end },
+                { "Annuller næste", function() Trade:CancelNext(); Panel:Refresh() end } },
+    cols = { { "Antal", 50, function(r) return r[4] end },
+             { "Din pris", 95, function(r) return short(r.unit) end },
+             { "Billigste", 95, function(r)
+                 if not r.scanned then return "|cff999999scanner …|r" end
+                 return r.cheapest and short(r.cheapest) or "ingen andre" end },
+             { "Status", 95, function(r)
+                 if r.cancelled then return "|cff999999annulleret|r" end
+                 if not r.scanned then return "" end
+                 return r.undercut and "|cffff5555underbudt|r" or "|cff33ff33billigst|r" end } } },
+  { key = "ledger", title = "Regnskab", hint = "Dine AH-køb og -salg fra posten (åbn postkassen for at opdatere). Sidste 30 dage.",
+    rows = function() return Trade:LedgerRows() end,
+    onClick = function() end,
+    cols = { { "Solgt", 60, function(r) return r.soldN > 0 and r.soldN or "–" end },
+             { "Indtægt", 95, function(r) return r.soldG > 0 and short(r.soldG) or "–" end },
+             { "Købt for", 95, function(r) return r.boughtG > 0 and short(r.boughtG) .. " (" .. r.boughtN .. ")" or "–" end },
+             { "Resultat", 95, function(r)
+                 if not r.result then return "|cff999999på lager|r" end
+                 return (r.result >= 0 and "|cff33ff33" or "|cffff5555-") .. short(math.abs(r.result)) .. "|r" end } } },
 }
 
 local function ahFrame()
@@ -403,6 +767,7 @@ end
 
 function Panel:Rows()
   local tab = TABS[self.tab]
+  if tab.rows then return tab.rows() end
   local lists = WoWAH_Data and WoWAH_Data.lists
   local all = (lists and lists[tab.key]) or {}
   if not tab.filter then return all end
@@ -417,6 +782,10 @@ function Panel:Refresh()
   local f, tab = self.frame, TABS[self.tab]
   for i, b in ipairs(f.tabs) do
     if i == self.tab then b:LockHighlight() else b:UnlockHighlight() end
+  end
+  for i, b in ipairs(f.actions) do
+    local spec = tab.buttons and tab.buttons[i]
+    if spec and hasModernAH() then b:SetText(spec[1]); b.click = spec[2]; b:Show() else b:Hide() end
   end
   -- Headers
   local x = 200
@@ -459,7 +828,13 @@ function Panel:Refresh()
     extra = WoWAHTooltipDB.enchanting and string.format("  Ench. %d (/ahtt enchant)", WoWAHTooltipDB.enchanting)
       or "  Alle levels (/ahtt enchant 81 filtrerer)"
   end
-  if #rows == 0 then
+  if tab.key == "ledger" then
+    local function net(days) local s, b = Trade:Totals(days); return (s - b >= 0 and "" or "-") .. short(math.abs(s - b)) end
+    extra = string.format("\nNetto (salg minus køb): i dag %s, 7 dage %s, 30 dage %s", net(1), net(7), net(30))
+  end
+  if (tab.key == "post" or tab.key == "cancel") and not hasModernAH() then
+    f.footer:SetText("Post og Cancel virker kun med det nye auktionshus (C_AuctionHouse), som spillet ikke har her.")
+  elseif #rows == 0 then
     f.footer:SetText(tab.hint .. "\nIngen lige nu. Data " .. age .. "." .. extra)
   else
     f.footer:SetText(string.format("%s\n%d-%d af %d. Klik = søg på AH, scroll for flere. Data %s.%s", tab.hint,
@@ -469,7 +844,7 @@ end
 
 function Panel:Create()
   local f = CreateFrame("Frame", "WoWAHPanelFrame", UIParent, "BasicFrameTemplateWithInset")
-  f:SetSize(WIDTH, 100 + ROWS * ROW_H)
+  f:SetSize(WIDTH, 112 + ROWS * ROW_H)
   f:SetFrameStrata("HIGH")
   f:EnableMouse(true)
   f:SetMovable(true)
@@ -486,10 +861,14 @@ function Panel:Create()
   f.tabs = {}
   for i, tab in ipairs(TABS) do
     local b = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
-    b:SetSize(100, 22)
-    b:SetPoint("TOPLEFT", f, "TOPLEFT", 12 + (i - 1) * 104, -28)
+    b:SetSize(74, 22)
+    b:SetPoint("TOPLEFT", f, "TOPLEFT", 10 + (i - 1) * 77, -28)
     b:SetText(tab.title)
-    b:SetScript("OnClick", function() Panel.tab = i; Panel.offset = 0; WoWAHTooltipDB.panelTab = i; Panel:Refresh() end)
+    b:SetScript("OnClick", function()
+      Panel.tab = i; Panel.offset = 0; WoWAHTooltipDB.panelTab = i
+      if tab.onShow and hasModernAH() then tab.onShow() end
+      Panel:Refresh()
+    end)
     f.tabs[i] = b
   end
 
@@ -520,7 +899,10 @@ function Panel:Create()
       cell:SetJustifyH("RIGHT")
       line.cells[c] = cell
     end
-    line:SetScript("OnClick", function(self) if self.row then searchAH(self.row[2]) end end)
+    line:SetScript("OnClick", function(self)
+      local tab = TABS[Panel.tab]
+      if self.row and not tab.onClick then searchAH(self.row[2]) end
+    end)
     line:SetScript("OnEnter", function(self)
       local id = self.row and tonumber(tostring(self.row[1]):match("^(%d+)"))
       if id then
@@ -533,9 +915,18 @@ function Panel:Create()
     f.lines[i] = line
   end
 
+  f.actions = {}
+  for i = 1, 2 do
+    local b = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+    b:SetSize(110, 24)
+    b:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -12 - (2 - i) * 114, 8)
+    b:SetScript("OnClick", function(self) if self.click then self.click() end end)
+    b:Hide()
+    f.actions[i] = b
+  end
   f.footer = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
   f.footer:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 14, 10)
-  f.footer:SetWidth(WIDTH - 28)
+  f.footer:SetWidth(WIDTH - 28 - 236)
   f.footer:SetJustifyH("LEFT")
 
   f:EnableMouseWheel(true)
@@ -558,6 +949,8 @@ function Panel:Show()
     self.frame:SetPoint("CENTER")
   end
   self.frame:Show()
+  local tab = TABS[self.tab]
+  if tab.onShow and hasModernAH() then tab.onShow() end
   self:Refresh()
 end
 

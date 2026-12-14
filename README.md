@@ -88,7 +88,14 @@ disenchant-tabellen med WoW Forever-guiden. Ændrer den sig, opretter collectore
 
 Når du åbner auktionshuset, kommer et panel frem ved siden af med fanerne **Køb nu**, **Sælg nu**, **Flip** og
 **Disenchant** (samme lister som dashboardet, højst 150 pr. fane). Klik på en vare for at søge efter den på AH
-(Auctionators søgning hvis den er installeret). Scroll for flere. `/ahtt panel` viser eller skjuler panelet.
+(Auctionators søgning hvis den er installeret). Scroll for flere.
+Derudover:
+- **Post**: varerne i din taske, som analysen kender. *Scan* tjekker AH live, og prisen bliver billigste konkurrent
+  minus 1c, dog aldrig under 80 % af normalprisen eller under hvad en vendor betaler (så sættes den til normalpris).
+  *Post næste* sætter én vare op pr. klik (24 timer). Spillet kræver et klik pr. opslag.
+- **Cancel**: dine aktive auktioner. *Scan* finder dem, der er underbudt, *Annuller næste* annullerer én pr. klik.
+- **Regnskab**: køb og salg fra AH-posten (gemmes når du åbner postkassen), resultat pr. vare og netto for
+  i dag, 7 og 30 dage. `/ahtt panel` viser eller skjuler panelet.
 
 Sync-scriptet holder også selve addonens kode opdateret fra dashboardet (`addon/` på GitHub Pages).
 Ny kode bruges efter `/reload`.
