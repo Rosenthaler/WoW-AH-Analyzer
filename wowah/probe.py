@@ -52,7 +52,7 @@ def main():
         # Raw auction item objects for these item ids (variants, suffixes ...).
         from collections import Counter
         from .collect import KNOWN_HOUSES  # noqa: F401
-        data, _ = api.get(f"/data/wow/ruleset/1/auctions/110", f"dynamic-forever-{cfg.region}")
+        data, _ = api.auctions(1, 110)
         want = {int(i) for i in ids[1:]}
         keys = Counter()
         for a in data.get("auctions") or []:
