@@ -1040,6 +1040,7 @@ end
 
 -- ---------- Sniper: whole-AH scan for listings far below normal ----------
 local SNIPE_COOLDOWN = 15 * 60   -- the game allows a full scan every 15 minutes
+local SNIPE_FRAME_MS = 10        -- work per frame while reading a scan
 local SNIPE_CHUNK = 4000
 local SNIPE_MIN_SALES = 0.5      -- skip items that hardly sell (except vendor flips)
 Trade.snipe = { rows = {}, at = nil, busy = false }
@@ -1055,22 +1056,42 @@ function Trade:SnipeScan()
       math.ceil((SNIPE_COOLDOWN - (time() - last)) / 60)))
     return
   end
+  if self.snipe.busy then return end
   WoWAHTooltipDB.snipeAt = time()
-  self.snipe.busy = true
+  self.snipe.busy, self.snipe.reading = true, false
   C_AuctionHouse.ReplicateItems()
+  -- No answer from the server: give up instead of showing "Scanner ..." forever.
+  C_Timer.After(90, function()
+    if Trade.snipe.busy and not Trade.snipe.reading then
+      Trade.snipe.busy = false
+      print("|cff66ccffAH Tooltip:|r Scan: intet svar fra auktionshuset. Prøv igen om lidt.")
+      if Panel.frame and Panel.frame:IsShown() then Panel:Refresh() end
+    end
+  end)
   if Panel.frame and Panel.frame:IsShown() then Panel:Refresh() end
 end
 
+-- Reads the scan a little each frame (about 10 ms), so the game keeps running.
+-- The list event fires many times while a scan arrives: only one reader runs.
 function Trade:SnipeRead()
   local items = WoWAH_Data and WoWAH_Data.items
-  if not items then return end
+  if not items then self.snipe.busy = false; return end
+  if self.snipe.reading then return end
+  self.snipe.reading = true
+  local clock = debugprofilestop or function() return 0 end
   local cut = WoWAH_Data.cut or 0.05
   local pct = (WoWAHTooltipDB.snipePct or 60) / 100
   local n = C_AuctionHouse.GetNumReplicateItems()
   local found, live, i = {}, {}, 0
-  local function step()
+  local function trim(keep)
+    table.sort(found, function(a, b) return a.profit > b.profit end)
+    for k = #found, keep + 1, -1 do found[k] = nil end
+  end
+  local function read()
+    local started = clock()
     local stop = math.min(n, i + SNIPE_CHUNK)
     while i < stop do
+      if i % 200 == 0 and clock() - started > SNIPE_FRAME_MS then break end
       local name, _, count, quality, _, _, _, _, _, buyout, _, _, _, _, _, _, itemID = C_AuctionHouse.GetReplicateItemInfo(i)
       i = i + 1
       if itemID and buyout and buyout > 0 then
@@ -1096,12 +1117,12 @@ function Trade:SnipeRead()
         end
       end
     end
+    if #found > 2000 then trim(200) end
     if i < n then
-      C_Timer.After(0, step)
+      return false
     else
-      table.sort(found, function(a, b) return a.profit > b.profit end)
-      while #found > 200 do table.remove(found) end
-      Trade.snipe.rows, Trade.snipe.at, Trade.snipe.busy = found, time(), false
+      trim(200)
+      Trade.snipe.rows, Trade.snipe.at, Trade.snipe.busy, Trade.snipe.reading = found, time(), false, false
       -- The scan is the whole AH right now: use it for "cheapest now" in tooltips and tabs.
       for id, d in pairs(items) do
         if type(id) == "number" then
@@ -1113,6 +1134,18 @@ function Trade:SnipeRead()
       WoWAH_Data.liveAt = time()
       print(string.format("|cff66ccffAH Tooltip:|r Fuld scan: %d auktioner tjekket, %d gode køb.", n, #found))
       if Panel.frame and Panel.frame:IsShown() then Panel:Refresh() end
+      return true
+    end
+  end
+  local function step()
+    local ok, done = pcall(read)
+    if not ok then
+      Trade.snipe.busy, Trade.snipe.reading = false, false
+      Trade.lastError = "Scan fejlede: " .. tostring(done)
+      print("|cff66ccffAH Tooltip:|r " .. Trade.lastError)
+      if Panel.frame and Panel.frame:IsShown() then Panel:Refresh() end
+    elseif not done then
+      C_Timer.After(0, step)
     end
   end
   step()
