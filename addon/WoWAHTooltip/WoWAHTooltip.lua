@@ -413,7 +413,12 @@ function Trade:NextScan()
   local job = table.remove(self.queue, 1)
   self.busy = job
   job.itemKey = job.itemKey or C_AuctionHouse.MakeItemKey(job.itemID)
-  C_AuctionHouse.SendSearchQuery(job.itemKey, sorts, true)
+  local ok, err = pcall(C_AuctionHouse.SendSearchQuery, job.itemKey, sorts, true)
+  if not ok then
+    Trade.lastError = "AH-søgning fejlede: " .. tostring(err)
+    C_Timer.After(0, function() Trade:Finish(job, true) end)
+    return
+  end
   local this = job
   C_Timer.After(SCAN_TIMEOUT, function()
     if Trade.busy == this then Trade:Finish(this, true) end
@@ -462,8 +467,12 @@ function Trade:PostRows()
       if info and info.itemID and not info.isBound then
         local d = itemData(info.itemID, info.hyperlink)
         local loc = ItemLocation:CreateFromBagAndSlot(bag, slot)
-        if d and d[MARKET] and d[FLAG] ~= 1 and (not C_AuctionHouse.IsSellItemValid
-            or C_AuctionHouse.IsSellItemValid(loc, false)) then
+        local valid = true
+        if C_AuctionHouse.IsSellItemValid then
+          local ok, res = pcall(C_AuctionHouse.IsSellItemValid, loc, false)
+          valid = not ok or res
+        end
+        if d and d[MARKET] and d[FLAG] ~= 1 and valid then
           local row = byId[info.itemID]
           if not row then
             local name, _, quality = GetItemInfo(info.hyperlink or info.itemID)
@@ -472,7 +481,8 @@ function Trade:PostRows()
             rows[#rows + 1] = row
           end
           if row.isCommodity == nil and C_AuctionHouse.GetItemCommodityStatus and Enum and Enum.ItemCommodityStatus then
-            row.isCommodity = C_AuctionHouse.GetItemCommodityStatus(loc) == Enum.ItemCommodityStatus.Commodity
+            local ok, st = pcall(C_AuctionHouse.GetItemCommodityStatus, loc)
+            if ok then row.isCommodity = st == Enum.ItemCommodityStatus.Commodity end
           end
           row[4] = row[4] + (info.stackCount or 1)
           row.locs[#row.locs + 1] = { loc = loc, count = info.stackCount or 1 }
@@ -1333,7 +1343,11 @@ function Panel:Refresh()
       h:Hide()
     end
   end
-  local rows = self:Rows()
+  local okRows, rows = pcall(self.Rows, self)
+  if not okRows then
+    Trade.lastError = tostring(rows)
+    rows = {}
+  end
   local maxOffset = math.max(0, #rows - ROWS)
   self.offset = math.min(self.offset or 0, maxOffset)
   for i, line in ipairs(f.lines) do
@@ -1378,6 +1392,9 @@ function Panel:Refresh()
   if tab.key == "watch" then
     extra = WoWAHTooltipDB.ntfy and ("\nAlarmer til ntfy-emnet " .. WoWAHTooltipDB.ntfy .. " efter /reload eller logout, mens PC'en er tændt.")
       or "\nIngen telefon endnu: /ahtt ntfy <emne> (se guiden)."
+  end
+  if Trade.lastError then
+    extra = extra .. "\n|cffff5555Fejl: " .. Trade.lastError:sub(1, 160) .. "|r"
   end
   if (tab.key == "post" or tab.key == "cancel") and not hasModernAH() then
     f.footer:SetText("Post og Cancel virker kun med det nye auktionshus (C_AuctionHouse), som spillet ikke har her.")
@@ -1449,7 +1466,11 @@ function Panel:Create()
     b:SetText(tab.title)
     b:SetScript("OnClick", function()
       Panel.tab = i; Panel.offset = 0; WoWAHTooltipDB.panelTab = i
-      if tab.onShow and hasModernAH() then tab.onShow() end
+      Trade.lastError = nil
+      if tab.onShow and hasModernAH() then
+        local ok, err = pcall(tab.onShow)
+        if not ok then Trade.lastError = tostring(err) end
+      end
       Panel:Refresh()
     end)
     f.tabs[i] = b
