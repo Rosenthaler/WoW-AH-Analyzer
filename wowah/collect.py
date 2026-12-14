@@ -7,7 +7,7 @@ import os
 import re
 import sys
 
-from . import items, static_check, storage
+from . import alerts, items, static_check, storage
 from .blizzard import ApiError, Blizzard
 from .config import Config
 from .suffixes import suffix_of
@@ -330,6 +330,7 @@ def main():
     storage.rebuild_daily_and_prune(data_dir, cfg.hourly_retention_days, now_ts)
 
     items.update(api, data_dir, rows, now_ts, log)
+    alerts.run(flat, rows, data_dir, log=log)
 
     state.update(last_modified=last_modified, last_snapshot=now_ts,
                  last_auction_count=len(flat), region=cfg.region, faction=cfg.faction)

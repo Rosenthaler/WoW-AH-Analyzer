@@ -54,6 +54,7 @@ jobs:
         run: python -m wowah.collect
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
 
       - name: Build dashboard
         run: |

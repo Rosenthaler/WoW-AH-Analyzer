@@ -59,6 +59,20 @@ Under **Settings → Secrets and variables → Actions → Variables** kan du s�
 
 Første kørsel skriver alle rulesets og auktionshuse i loggen, så du kan se hvilket den valgte.
 
+## Shopping-liste og alarmer på telefonen
+
+Skriv de varer du vil købe og din maks-pris i [`watchlist.txt`](watchlist.txt) (filen forklarer formatet).
+Ved hver kørsel tjekker collectoren auktionshuset, og når en vare er sat til salg til din pris eller derunder,
+får du en push-besked via [ntfy](https://ntfy.sh). Du får én besked pr. fald: en ny kommer først, når prisen har
+været over grænsen igen, eller når den falder yderligere 10 %.
+
+1. Installér appen **ntfy** (Android/iPhone) og tryk **+** for at abonnere på et emne. Find selv på et langt,
+   tilfældigt navn (fx `wowah-` efterfulgt af 12 tilfældige bogstaver), for alle der kender navnet kan læse beskederne.
+2. GitHub → **Settings → Secrets and variables → Actions → New repository secret**: Name `NTFY_TOPIC`, Secret: emnenavnet.
+3. Redigér `watchlist.txt` direkte på GitHub (blyanten, også fra telefonen) og tryk **Commit changes**.
+
+Uden `NTFY_TOPIC` står alarmerne kun i kørslens log.
+
 ## Addon: priser i spillets tooltip
 
 `addon/WoWAHTooltip` er en addon til WoW Forever (Interface 16001), der viser normalpris, billigste pris nu,
