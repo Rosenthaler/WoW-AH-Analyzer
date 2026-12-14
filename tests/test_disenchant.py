@@ -42,7 +42,8 @@ class Deals(unittest.TestCase):
         names = {"42": {"quality": 2, "class": "Armor", "req": 27}}
         snapshot = {"42": [(1500, 1), (1600, 1), (9000, 1)]}
         deals = []
-        analyze.add_disenchant(items, names, snapshot, 0.05, deals)
+        page = analyze.add_disenchant(items, names, snapshot, 0.05, deals)
+        self.assertEqual([(p["key"], p["suggest_qty"], p["mats_ok"]) for p in page], [("42", 2, True)])
         self.assertEqual(items[3]["de_value"], round(0.95 * (0.75 * 3.5 * 1000 + 0.2 * 1.5 * 3000 + 0.05 * 5000)))
         self.assertEqual(len(deals), 1)
         self.assertEqual((deals[0]["sell_to"], deals[0]["suggest_qty"]), ("disenchant", 2))

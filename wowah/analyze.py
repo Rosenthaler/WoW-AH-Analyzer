@@ -33,6 +33,8 @@ MAX_DAYS_TO_SELL = 7     # skip buys that would sit on the AH longer than this
 BUY_DAYS = 2             # buy at most this many days of sales
 MAX_CRAFTS = 600
 MAX_DE_BUY = 10        # at most this many of one item to disenchant per deal
+MIN_DE_ROI = 0.05      # the disenchant page lists buys that earn at least this much
+MAX_DE_LIST = 20       # suggested quantity per item on the disenchant page
 TREND_MIN_HOURS = 12   # hourly points needed on each side for a 24-hour trend
 TOOLTIP_SHARDS = 64
 
@@ -366,10 +368,13 @@ def crafting(items, names, cut):
 
 
 def add_disenchant(items, names, snapshot, cut, deals):
-    """Expected disenchant value per item ("de_value", "de"), and buy-to-disenchant deals.
+    """Expected disenchant value per item ("de_value", "de"), buy-to-disenchant
+    deals, and the longer list for the disenchant page (returned).
 
     Materials are priced at their normal AH price after the cut. A deal needs
-    every likely material to sell at least once a day."""
+    every likely material to sell at least once a day; the page also lists
+    the others, marked, and needs only MIN_DE_ROI profit."""
+    page = []
     by_id = {it["id"]: it for it in items if ":" not in it["key"]}
     prices = {m: by_id[m]["market"] for m in disenchant.MATERIALS if m in by_id and by_id[m].get("market")}
     liquid = {m for m in disenchant.MATERIALS if m in by_id and by_id[m]["sold_per_day"] >= MIN_SOLD_PER_DAY}
@@ -388,7 +393,27 @@ def add_disenchant(items, names, snapshot, cut, deals):
         cur = it["cur_min"]
         if cur is None or (it.get("vendor_buy") and cur >= it["vendor_buy"] * (1 - cut)):
             continue
-        if any(c >= 0.2 and m not in liquid for m, _lo, _hi, c in results):
+        mats_ok = not any(c >= 0.2 and m not in liquid for m, _lo, _hi, c in results)
+        page_limit = value / (1 + MIN_DE_ROI)
+        if cur <= page_limit:
+            qty, cost = cheap_quantity(snapshot, it["key"], page_limit)
+            if qty:
+                lots = sorted((unit, n) for unit, n in snapshot.get(it["key"], ())
+                              if unit is not None and unit <= page_limit)
+                take, spent = 0, 0
+                for unit, n in lots:  # cheapest auctions first, whole lots
+                    if take and take + n > MAX_DE_LIST:
+                        break
+                    take += n
+                    spent += unit * n
+                profit_unit = value - spent / take
+                page.append({"key": it["key"], "de_value": rint(value), "limit": rint(page_limit),
+                             "qty_cheap": qty, "suggest_qty": take, "cost": rint(spent),
+                             "profit_unit": rint(profit_unit), "profit_total": rint(profit_unit * take),
+                             "roi": round(profit_unit / (spent / take), 2), "mats_ok": mats_ok,
+                             "beats_ah": value > max(it["market"] * (1 - cut), it.get("vendor") or 0),
+                             "mats": [[m, lo, hi, round(c, 3), prices.get(m)] for m, lo, hi, c in results]})
+        if not mats_ok:
             continue
         limit = value / (1 + TARGET_MARGIN)
         if cur > limit:
@@ -413,6 +438,8 @@ def add_disenchant(items, names, snapshot, cut, deals):
             deals[old] = deal
         else:
             deals.append(deal)
+    page.sort(key=lambda d: -d["profit_total"])
+    return page
 
 
 def build(cfg):
@@ -525,7 +552,7 @@ def build(cfg):
             flips.append({"key": it["key"], "spread": rint(spread), "best_hour": it.get("best_hour"),
                           "score": rint(spread * min(it["sold_per_day"], 20))})
     crafts, all_recipes, reagents, recipe_items = crafting(items, names, cut)
-    add_disenchant(items, names, snapshot, cut, deals)
+    de_buys = add_disenchant(items, names, snapshot, cut, deals)
     deals.sort(key=lambda d: -d["profit_total"])
     sells.sort(key=lambda d: -d["premium"])
     flips.sort(key=lambda d: -d["score"])
@@ -606,6 +633,7 @@ def build(cfg):
         "sells": sells[:100],
         "flips": flips[:100],
         "crafts": crafts,
+        "de_buys": de_buys[:300],
         "reagents": reagents,
         "market_pattern": market_pattern,
     }

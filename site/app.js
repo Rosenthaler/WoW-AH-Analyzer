@@ -132,6 +132,7 @@ function renderTables() {
     col.sold, col.supply, col.cur, col.vs, col.bestH],
     flips, waiting || "Ingen kandidater endnu.");
   renderCrafts(match);
+  renderDisenchant(match);
   table($("#t-all"), [col.name, col.cur, col.market, col.buy, col.sell, col.vendor, col.vs, col.sold, col.supply, col.gold, col.qty],
     all, "Ingen varer fundet.");
 }
@@ -174,6 +175,38 @@ function renderCrafts(match) {
     col.sold, col.supply,
     { key: "pd", label: "Fortjeneste/dag", fmt: (r) => money(r.profit_day), sort: (r) => r.profit_day }],
     rows, SUMMARY.crafts?.length ? "Ingen rentable opskrifter for de valgte fag." : "Opskrifterne hentes stadig fra Wowhead. Kig igen om en time eller to.", "pd");
+}
+
+function deMatsHtml(mats) {
+  return `<span class="mats">${mats.map(([id, lo, hi, chance, price]) => {
+    const m = matInfo(id), sold = ITEMS[String(id)]?.sold_per_day;
+    const title = `${price ? money(price, false) + " pr. stk." : "ingen AH-pris"}${sold != null ? `, sælger ${num(sold, 1)}/dag` : ""}`;
+    return `<span class="mat"${ITEMS[String(id)] ? ` data-tip="${id}"` : ""} title="${esc(title)}">${iconHtml(m)}<span class="n">${lo === hi ? lo : `${lo}-${hi}`}×</span><span class="q${m.quality ?? 1}">${esc(m.name)}</span> <span class="muted">${num(chance * 100, 1)} %</span></span>`;
+  }).join("")}</span>`;
+}
+function renderDisenchant(match) {
+  const onlyLiquid = $("#de-liquid")?.checked ?? true;
+  const rows = (SUMMARY.de_buys || []).filter((r) => ITEMS[r.key] && match(r) && (!onlyLiquid || r.mats_ok));
+  $("#n-de").textContent = rows.length || "";
+  // How many of each material the whole list would give, against what sells a day.
+  const total = {};
+  for (const r of rows) for (const [id, lo, hi, chance] of r.mats) total[id] = (total[id] || 0) + r.suggest_qty * chance * (lo + hi) / 2;
+  const flood = Object.entries(total).filter(([, n]) => n >= 1).sort((a, b) => b[1] - a[1]).map(([id, n]) => {
+    const m = matInfo(id), sold = ITEMS[id]?.sold_per_day;
+    const days = sold ? n / sold : null;
+    return `<span class="mat">${iconHtml(m)}<span class="q${m.quality ?? 1}">${esc(m.name)}</span> ca. ${num(n)} stk.${sold ? ` <span class="${days > 2 ? "loss" : "muted"}">(${num(days, 1)} dages salg)</span>` : ""}</span>`;
+  });
+  $("#de-total").innerHTML = flood.length ? `<b>Køber du hele listen, får du</b> <span class="mats">${flood.join("")}</span>` : "";
+  table($("#t-de"), [col.name, col.cur,
+    { key: "dv", label: "Disenchant giver", fmt: (r) => money(r.de_value), sort: (r) => r.de_value },
+    { key: "lim", label: "Betal højst", fmt: (r) => money(r.limit), sort: (r) => r.limit },
+    { key: "n", label: "Køb antal", fmt: (r) => `${num(r.suggest_qty)} <span class="muted">af ${num(r.qty_cheap)}</span>`, sort: (r) => r.suggest_qty },
+    { key: "c", label: "Pris i alt", fmt: (r) => money(r.cost), sort: (r) => r.cost },
+    { key: "pu", label: "Fortjeneste/stk.", cls: "good", fmt: (r) => money(r.profit_unit), sort: (r) => r.profit_unit },
+    { key: "pt", label: "Fortjeneste i alt", cls: "good", fmt: (r) => money(r.profit_total), sort: (r) => r.profit_total },
+    { key: "roi", label: "Afkast", fmt: (r) => `<span class="pill good">${pct(r.roi)}</span>`, sort: (r) => r.roi },
+    { key: "m", label: "Materialer (chance)", fmt: (r) => deMatsHtml(r.mats) + (r.mats_ok ? "" : '<br><span class="pill bad">Materialerne sælger langsomt</span>'), sort: (r) => r.mats.length }],
+    rows, SUMMARY.de_buys ? "Ingen items er billige nok til at disenchante med fortjeneste lige nu. Kig igen om lidt." : "Disenchant-listen kommer ved næste opdatering.", "pt");
 }
 
 // ---------- recipe search (every recipe, profit or loss) ----------
@@ -568,12 +601,13 @@ async function boot() {
   $("#search").addEventListener("input", () => {
     renderTables();
     const active = document.querySelector(".tabs button.active").dataset.tab;
-    const count = { deals: "#n-deals", sells: "#n-sells", flips: "#n-flips", crafts: "#n-crafts" }[active];
+    const count = { deals: "#n-deals", sells: "#n-sells", flips: "#n-flips", crafts: "#n-crafts", de: "#n-de" }[active];
     if ($("#search").value.trim() && (active === "patterns" || (count && !$(count).textContent))) {
       document.querySelector('.tabs button[data-tab="all"]').click();
     }
   });
   $("#cls-filter").addEventListener("change", renderTables);
+  $("#de-liquid").addEventListener("change", renderTables);
   document.querySelectorAll(".tabs button").forEach((b) => b.onclick = () => {
     document.querySelectorAll(".tabs button").forEach((x) => x.classList.toggle("active", x === b));
     document.querySelectorAll(".panel").forEach((p) => p.classList.toggle("active", p.id === `panel-${b.dataset.tab}`));
