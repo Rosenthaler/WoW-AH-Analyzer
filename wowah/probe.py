@@ -40,11 +40,24 @@ def page(item_id):
         print(f"   {key}: {text[max(0, i - 300):i + 300] if i >= 0 else None}")
 
 
+def disenchanting(item_id):
+    """The 'Disenchanting' tab on Wowhead's item page (observed results)."""
+    try:
+        text = _get(f"https://www.wowhead.com/forever/item={item_id}")
+    except Exception as err:  # noqa: BLE001
+        print(f"== de {item_id}: {err}")
+        return
+    i = text.find("id: 'disenchanting'")
+    if i < 0:
+        i = text.find('"disenchanting"')
+    print(f"== de {item_id} ({len(text)} bytes) @{i}: {text[max(0, i - 300):i + 2500] if i >= 0 else None}")
+
+
 def main():
     ids = sys.argv[1:] or ["2589", "10060"]
-    if all(i.startswith(("wh", "pg")) for i in ids):
+    if all(i.startswith(("wh", "pg", "de")) for i in ids):
         for i in ids:
-            (wowhead if i.startswith("wh") else page)(i[2:])
+            {"wh": wowhead, "pg": page, "de": disenchanting}[i[:2]](i[2:])
         return
     cfg = Config()
     api = Blizzard(cfg.client_id, cfg.client_secret, cfg.region)
