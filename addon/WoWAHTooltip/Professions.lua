@@ -8,6 +8,8 @@
 -- drop, quest) from Recipes.lua (WoWAH_Recipes, built from Wowhead Forever).
 
 local R -- WoWAH_Recipes, set at login
+-- WoW Forever runs a modern client where some old globals are gone.
+local GetItemInfo = GetItemInfo or (C_Item and C_Item.GetItemInfo)
 local Prof = {}
 WoWAHProf = Prof
 
@@ -784,27 +786,23 @@ local function createMinimapButton()
   placeButton(b)
 end
 
+SLASH_WOWAHPROF1 = "/ahprof"
+SlashCmdList.WOWAHPROF = function() Prof:Toggle() end
+
 local ev = CreateFrame("Frame")
-ev:RegisterEvent("PLAYER_LOGIN")
-ev:RegisterEvent("TRADE_SKILL_SHOW")
-ev:RegisterEvent("TRADE_SKILL_UPDATE")
-pcall(ev.RegisterEvent, ev, "TRADE_SKILL_LIST_UPDATE")
-pcall(ev.RegisterEvent, ev, "CRAFT_SHOW")
-pcall(ev.RegisterEvent, ev, "CRAFT_UPDATE")
+-- Each client has its own set of events, and registering an unknown one is an error.
+for _, e in ipairs({ "PLAYER_LOGIN", "TRADE_SKILL_SHOW", "TRADE_SKILL_UPDATE", "TRADE_SKILL_LIST_UPDATE",
+                     "CRAFT_SHOW", "CRAFT_UPDATE" }) do
+  pcall(ev.RegisterEvent, ev, e)
+end
 ev:SetScript("OnEvent", function(_, event)
   if event == "PLAYER_LOGIN" then
     R = WoWAH_Recipes
     if R then buildIndexes() end
-    createMinimapButton()
+    local ok, err = pcall(createMinimapButton)
+    if not ok then print("|cff66ccffAH Tooltip:|r Minimap-knappen fejlede (" .. tostring(err) .. "). Brug /ahprof.") end
     return
   end
   if not R then return end
-  if event == "CRAFT_SHOW" or event == "CRAFT_UPDATE" then
-    scanOpenWindow("craft")
-  else
-    scanOpenWindow("trade")
-  end
+  pcall(scanOpenWindow, (event == "CRAFT_SHOW" or event == "CRAFT_UPDATE") and "craft" or "trade")
 end)
-
-SLASH_WOWAHPROF1 = "/ahprof"
-SlashCmdList.WOWAHPROF = function() Prof:Toggle() end

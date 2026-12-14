@@ -28,10 +28,13 @@ local function stub()
     if k == "SetText" then return function(_, v) t._text = v end end
     if k == "SetScript" then return function(_, ev, fn) local sc = rawget(t, '_scripts') or {}; rawset(t, '_scripts', sc); sc[ev] = fn end end
     if k == "CreateFontString" or k == "CreateTexture" then return function() return stub() end end
+    if k == "RegisterEvent" then return function(_, e) if UNKNOWN_EVENTS[e] then error("Attempt to register unknown event " .. e) end end end
     return function() end
   end })
 end
 FRAMES = {}
+-- Like WoW Forever's modern client: no Classic-only events, no global GetItemInfo.
+UNKNOWN_EVENTS = { TRADE_SKILL_UPDATE = true, CRAFT_SHOW = true, CRAFT_UPDATE = true }
 function CreateFrame(kind, name) local f = stub(); FRAMES[#FRAMES + 1] = f; if name then _G[name] = f end; return f end
 Minimap = stub(); UIParent = stub(); GameTooltip = stub()
 UISpecialFrames = {}
@@ -39,7 +42,8 @@ tinsert = table.insert
 math.atan2 = math.atan2 or math.atan
 function UnitName() return "Tester" end
 function GetRealmName() return "Realm" end
-function GetItemInfo() return nil end
+GetItemInfo = nil
+C_Item = { GetItemInfo = function() return nil end }
 function time() return os.time() end
 function GetCursorPosition() return 0, 0 end
 SKILLS = { { "Alchemy", false, nil, 1, nil, nil, 300 } }
@@ -124,7 +128,7 @@ class ProfessionsTest(unittest.TestCase):
         self.lua.execute("WoWAHProf.sel = WoWAHProf.rows[1]; WoWAHProf:Refresh()")
         self.lua.execute("WoWAHProf.mode = 'level'; WoWAHProf.sel = nil; WoWAHProf:Refresh()")
         self.lua.execute("WoWAHProf.sel = WoWAHProf.rows[1]; WoWAHProf:Refresh()")
-        self.lua.execute("SlashCmdList.WOWAHPROF('')")
+        self.lua.execute("SlashCmdList.WOWAHPROF('')")  # registered even on a modern client
         self.assertFalse(self.lua.eval("rawget(WoWAHProfFrame, [[_shown]])"))
 
 
