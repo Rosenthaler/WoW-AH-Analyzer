@@ -37,6 +37,30 @@ local function money(copper)
   return string.format("%dc", c)
 end
 
+-- Item info that never throws: Forever has C_Item.GetItemInfo, and the old
+-- global GetItemInfo can fail there for some arguments.
+local unpackAll = unpack or table.unpack
+local function safeCall(fns, x)
+  for i = 1, 2 do
+    local f = fns[i]
+    if f then
+      local r = { pcall(f, x) }
+      if r[1] and r[2] ~= nil then return unpackAll(r, 2, 20) end
+    end
+  end
+  return nil
+end
+
+local function itemInfo(x)
+  if x == nil then return nil end
+  return safeCall({ C_Item and C_Item.GetItemInfo, GetItemInfo }, x)
+end
+
+local function itemInfoInstant(x)
+  if x == nil then return nil end
+  return safeCall({ C_Item and C_Item.GetItemInfoInstant, GetItemInfoInstant }, x)
+end
+
 local function dataAgeHours()
   local ts = WoWAH_Data and WoWAH_Data.ts
   if not ts then return nil end
@@ -413,7 +437,12 @@ function Trade:NextScan()
   local job = table.remove(self.queue, 1)
   self.busy = job
   job.itemKey = job.itemKey or C_AuctionHouse.MakeItemKey(job.itemID)
-  C_AuctionHouse.SendSearchQuery(job.itemKey, sorts, true)
+  local ok, err = pcall(C_AuctionHouse.SendSearchQuery, job.itemKey, sorts, true)
+  if not ok then
+    Trade.lastError = "AH-søgning fejlede: " .. tostring(err)
+    C_Timer.After(0, function() Trade:Finish(job, true) end)
+    return
+  end
   local this = job
   C_Timer.After(SCAN_TIMEOUT, function()
     if Trade.busy == this then Trade:Finish(this, true) end
@@ -462,17 +491,22 @@ function Trade:PostRows()
       if info and info.itemID and not info.isBound then
         local d = itemData(info.itemID, info.hyperlink)
         local loc = ItemLocation:CreateFromBagAndSlot(bag, slot)
-        if d and d[MARKET] and d[FLAG] ~= 1 and (not C_AuctionHouse.IsSellItemValid
-            or C_AuctionHouse.IsSellItemValid(loc, false)) then
+        local valid = true
+        if C_AuctionHouse.IsSellItemValid then
+          local ok, res = pcall(C_AuctionHouse.IsSellItemValid, loc, false)
+          valid = not ok or res
+        end
+        if d and d[MARKET] and d[FLAG] ~= 1 and valid then
           local row = byId[info.itemID]
           if not row then
-            local name, _, quality = GetItemInfo(info.hyperlink or info.itemID)
+            local name, _, quality = itemInfo(info.hyperlink or info.itemID)
             row = { info.itemID, name or ("Item " .. info.itemID), quality or 1, 0, d = d, locs = {}, cut = cut }
             byId[info.itemID] = row
             rows[#rows + 1] = row
           end
           if row.isCommodity == nil and C_AuctionHouse.GetItemCommodityStatus and Enum and Enum.ItemCommodityStatus then
-            row.isCommodity = C_AuctionHouse.GetItemCommodityStatus(loc) == Enum.ItemCommodityStatus.Commodity
+            local ok, st = pcall(C_AuctionHouse.GetItemCommodityStatus, loc)
+            if ok then row.isCommodity = st == Enum.ItemCommodityStatus.Commodity end
           end
           row[4] = row[4] + (info.stackCount or 1)
           row.locs[#row.locs + 1] = { loc = loc, count = info.stackCount or 1 }
@@ -535,7 +569,7 @@ function Trade:ReadOwned()
   for i = 1, n do
     local a = C_AuctionHouse.GetOwnedAuctionInfo(i)
     if a and a.status == 0 and a.itemKey and a.buyoutAmount then  -- 0 = active
-      local name, _, quality = GetItemInfo(a.itemLink or a.itemKey.itemID)
+      local name, _, quality = itemInfo(a.itemLink or a.itemKey.itemID)
       owned[#owned + 1] = { a.itemKey.itemID, name or ("Item " .. a.itemKey.itemID), quality or 1, a.quantity or 1,
         auctionID = a.auctionID, itemKey = a.itemKey, unit = math.floor(a.buyoutAmount / math.max(1, a.quantity or 1)) }
     end
@@ -647,7 +681,7 @@ function Trade:LedgerRows()
   end
   local rows = {}
   for _, r in pairs(by) do
-    local _, _, quality = GetItemInfo(r[2])
+    local _, _, quality = itemInfo(r[2])
     r[3] = quality or 1
     local cost = r.boughtN > 0 and r.boughtG / r.boughtN * math.min(r.soldN, r.boughtN) or 0
     r.result = r.soldN > 0 and (r.soldG - cost) or nil  -- nil: bought, not sold yet
@@ -745,9 +779,9 @@ function Watch:Parse(text)
     if rest == "" then return nil, "Skriv navnet på varen (eller shift-klik den)." end
     if rest:match("^%d+:?%d*$") then
       key = rest
-      name = GetItemInfo(tonumber(rest:match("^(%d+)"))) or ("Item " .. rest)
+      name = itemInfo(tonumber(rest:match("^(%d+)"))) or ("Item " .. rest)
     else
-      local _, cachedLink = GetItemInfo(rest)
+      local _, cachedLink = itemInfo(rest)
       local id = cachedLink and tonumber(cachedLink:match("item:(%d+)"))
       if not id then
         return nil, "Kender ikke \"" .. rest .. "\". Shift-klik varen ind i feltet, eller højreklik den i en fane."
@@ -810,7 +844,7 @@ function Watch:Rows()
   for _, w in ipairs(self:List()) do
     local id = tonumber(w.item:match("^(%d+)"))
     local d = items and (items[w.item] or (id and tostring(id) == w.item and items[id]))
-    local _, _, quality = id and GetItemInfo(id)
+    local _, _, quality = id and itemInfo(id)
     rows[#rows + 1] = { w.item, w.name, quality or 1, w = w, d = d }
   end
   return rows
@@ -858,7 +892,7 @@ function Watch:AskRow(row)
   if not row then return end
   local key = tostring(row[1])
   local price = self:Suggest(key) or row.unit or row[5]
-  local link = select(2, GetItemInfo(tonumber(key:match("^(%d+)")) or 0))
+  local link = select(2, itemInfo(tonumber(key:match("^(%d+)")) or 0))
   local label = key:find(":") and key or (row[2] or key)
   self:Ask(label .. (price and (" " .. plainMoney(price)) or " "))
 end
@@ -1134,7 +1168,7 @@ end
 
 local function matName(id)
   local names = WoWAH_Data and WoWAH_Data.lists and WoWAH_Data.lists.names
-  return (names and names[id]) or GetItemInfo(id) or ("Item " .. id)
+  return (names and names[id]) or itemInfo(id) or ("Item " .. id)
 end
 
 -- Click on a recipe: search for every AH material (Auctionator shopping list if installed).
@@ -1237,7 +1271,7 @@ function Mail:FillForAlt()
       if attached >= (ATTACHMENTS_MAX_SEND or 12) then break end
       local info = C_Container.GetContainerItemInfo(bag, slot)
       if info and info.itemID and not info.isBound then
-        local classID = select(6, GetItemInfoInstant(info.itemID))
+        local classID = select(6, itemInfoInstant(info.itemID))
         if classID == 7 or mats[info.itemID] then  -- 7 = Trade Goods
           C_Container.UseContainerItem(bag, slot)
           attached = attached + 1
@@ -1333,7 +1367,11 @@ function Panel:Refresh()
       h:Hide()
     end
   end
-  local rows = self:Rows()
+  local okRows, rows = pcall(self.Rows, self)
+  if not okRows then
+    Trade.lastError = tostring(rows)
+    rows = {}
+  end
   local maxOffset = math.max(0, #rows - ROWS)
   self.offset = math.min(self.offset or 0, maxOffset)
   for i, line in ipairs(f.lines) do
@@ -1378,6 +1416,9 @@ function Panel:Refresh()
   if tab.key == "watch" then
     extra = WoWAHTooltipDB.ntfy and ("\nAlarmer til ntfy-emnet " .. WoWAHTooltipDB.ntfy .. " efter /reload eller logout, mens PC'en er tændt.")
       or "\nIngen telefon endnu: /ahtt ntfy <emne> (se guiden)."
+  end
+  if Trade.lastError then
+    extra = extra .. "\n|cffff5555Fejl: " .. Trade.lastError:sub(1, 160) .. "|r"
   end
   if (tab.key == "post" or tab.key == "cancel") and not hasModernAH() then
     f.footer:SetText("Post og Cancel virker kun med det nye auktionshus (C_AuctionHouse), som spillet ikke har her.")
@@ -1449,7 +1490,11 @@ function Panel:Create()
     b:SetText(tab.title)
     b:SetScript("OnClick", function()
       Panel.tab = i; Panel.offset = 0; WoWAHTooltipDB.panelTab = i
-      if tab.onShow and hasModernAH() then tab.onShow() end
+      Trade.lastError = nil
+      if tab.onShow and hasModernAH() then
+        local ok, err = pcall(tab.onShow)
+        if not ok then Trade.lastError = tostring(err) end
+      end
       Panel:Refresh()
     end)
     f.tabs[i] = b
