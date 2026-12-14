@@ -1,0 +1,11 @@
+# Shopping-liste: du får en besked på telefonen, når en vare bliver sat til salg
+# til din pris eller derunder. Én vare pr. linje: navn (eller item-id) og maks-pris.
+#
+#   Black Lotus 80g             navn som i spillet (engelsk)
+#   13468 80g                   item-id virker også
+#   Runecloth 45s x20           kun når mindst 20 stk. er til salg til 45s eller derunder
+#   Scaled Leather Boots 1g     alle varianter ("of the Owl" osv.)
+#   Scaled Leather Boots of the Owl 1g 50s
+#
+# Linjer der starter med # bliver ignoreret. Gem filen (Commit changes), så
+# gælder den fra næste kørsel (højst en halv time).
