@@ -908,7 +908,10 @@ if hooksecurefunc and HandleModifiedItemClick then
   end)
 end
 
-local ROWS, ROW_H, WIDTH = 16, 20, 740
+local ROW_H = 20
+local DEFAULT_W, DEFAULT_H = 800, 540      -- used when the AH window's size is unknown
+local TOP_H, BOTTOM_H = 46, 56             -- title + column headers, footer + buttons
+local NAME_SHARE = 0.30                    -- part of the width used by the item name
 local SELL_TO = { "AH", "Vendor", "DE" }
 local QCOLOR = { [0] = "9d9d9d", "ffffff", "1eff00", "0070dd", "a335ee", "ff8000" }
 
@@ -926,93 +929,131 @@ local function deSkillOk(row)
   return not (skill and row[9] and row[9] > skill)
 end
 
--- Columns after the name: { header, width, function(row) -> text }
+-- Columns after the name: { header, width, function(row) -> text, function(row) -> sort value }
 local TABS = {
   { key = "buy", title = "Køb nu", hint = "Billigere end normalt: køb og sælg igen.",
-    cols = { { "Antal", 50, function(r) return r[4] end },
-             { "Betal højst", 100, function(r) return short(r[5]) end },
-             { "Profit i alt", 110, function(r) return "|cff33ff33" .. short(r[6]) .. "|r" end },
-             { "Sælg til", 60, function(r) return SELL_TO[r[8]] or "AH" end } } },
+    cols = { { "Antal", 50, function(r) return r[4] end,
+               function(r) return r[4] end },
+             { "Betal højst", 100, function(r) return short(r[5]) end,
+               function(r) return r[5] end },
+             { "Profit i alt", 110, function(r) return "|cff33ff33" .. short(r[6]) .. "|r" end,
+               function(r) return r[6] end },
+             { "Sælg til", 60, function(r) return SELL_TO[r[8]] or "AH" end,
+               function(r) return SELL_TO[r[8]] or "AH" end } } },
   { key = "sell", title = "Sælg nu", hint = "Dyrere end normalt lige nu: sælg hvis du har dem.",
-    cols = { { "Billigst nu", 100, function(r) return short(r[4]) end },
-             { "Normalpris", 100, function(r) return short(r[5]) end },
-             { "Over normal", 80, function(r) return "|cffffd919+" .. (r[6] or 0) .. "%|r" end } } },
+    cols = { { "Billigst nu", 100, function(r) return short(r[4]) end,
+               function(r) return r[4] end },
+             { "Normalpris", 100, function(r) return short(r[5]) end,
+               function(r) return r[5] end },
+             { "Over normal", 80, function(r) return "|cffffd919+" .. (r[6] or 0) .. "%|r" end,
+               function(r) return r[6] end } } },
   { key = "flip", title = "Flip", hint = "Køb under, sælg over: stor afstand og godt salg.",
-    cols = { { "Køb under", 100, function(r) return short(r[4]) end },
-             { "Sælg over", 100, function(r) return short(r[5]) end },
-             { "Margin", 90, function(r) return "|cff33ff33" .. short(r[6]) .. "|r" end },
-             { "Salg/dag", 50, function(r) return r[7] and string.format("%.0f", r[7]) or "–" end } } },
+    cols = { { "Køb under", 100, function(r) return short(r[4]) end,
+               function(r) return r[4] end },
+             { "Sælg over", 100, function(r) return short(r[5]) end,
+               function(r) return r[5] end },
+             { "Margin", 90, function(r) return "|cff33ff33" .. short(r[6]) .. "|r" end,
+               function(r) return r[6] end },
+             { "Salg/dag", 50, function(r) return r[7] and string.format("%.0f", r[7]) or "–" end,
+               function(r) return r[7] end } } },
   { key = "de", title = "Disenchant", hint = "Køb, disenchant og sælg materialerne på AH.",
     filter = deSkillOk,
-    cols = { { "Antal", 50, function(r) return r[4] end },
-             { "Betal højst", 100, function(r) return short(r[5]) end },
-             { "Profit i alt", 110, function(r) return "|cff33ff33" .. short(r[6]) .. "|r" end },
-             { "Ench.", 50, function(r) return r[9] or "–" end } } },
+    cols = { { "Antal", 50, function(r) return r[4] end,
+               function(r) return r[4] end },
+             { "Betal højst", 100, function(r) return short(r[5]) end,
+               function(r) return r[5] end },
+             { "Profit i alt", 110, function(r) return "|cff33ff33" .. short(r[6]) .. "|r" end,
+               function(r) return r[6] end },
+             { "Ench.", 50, function(r) return r[9] or "–" end,
+               function(r) return r[9] end } } },
   { key = "snipe", title = "Sniper", hint = "Fuld scan af AH: opslag under din grænse (standard 60 % af normalpris) eller under vendorpris.",
     rows = function() return Trade.snipe.rows end,
     buttons = { { "Scan hele AH", function() Trade:SnipeScan() end } },
-    cols = { { "Antal", 50, function(r) return r[4] end },
-             { "Pris/stk", 130, function(r) return short(r.unit) .. string.format(" |cff999999(%d%%)|r", r.pct) end },
-             { "Normalpris", 100, function(r) return short(r.market) end },
-             { "Profit", 110, function(r) return "|cff33ff33" .. short(r.profit) .. "|r" .. (r.vendor and " V" or "") end } } },
+    cols = { { "Antal", 50, function(r) return r[4] end,
+               function(r) return r[4] end },
+             { "Pris/stk", 130, function(r) return short(r.unit) .. string.format(" |cff999999(%d%%)|r", r.pct) end,
+               function(r) return r.unit end },
+             { "Normalpris", 100, function(r) return short(r.market) end,
+               function(r) return r.market end },
+             { "Profit", 110, function(r) return "|cff33ff33" .. short(r.profit) .. "|r" .. (r.vendor and " V" or "") end,
+               function(r) return r.profit end } } },
   { key = "craft", title = "Crafting", hint = "Opskrifter med overskud lige nu. Hold musen over for materialer, klik for at søge efter dem.",
     rows = function() return Trade:CraftRows() end,
     onClick = function(r) Trade:ShopForCraft(r) end,
     onEnter = function(owner, r) Trade:CraftTooltip(owner, r) end,
-    cols = { { "Fag", 130, function(r) return r[4] .. ((r[5] or 0) > 0 and (" " .. r[5]) or "") end },
-             { "Profit/craft", 100, function(r) return "|cff33ff33" .. short(r[6]) .. "|r" end },
-             { "Profit/dag", 110, function(r) return short(r[7]) end } } },
+    cols = { { "Fag", 130, function(r) return r[4] .. ((r[5] or 0) > 0 and (" " .. r[5]) or "") end,
+               function(r) return r[4] .. string.format("%04d", r[5] or 0) end },
+             { "Profit/craft", 100, function(r) return "|cff33ff33" .. short(r[6]) .. "|r" end,
+               function(r) return r[6] end },
+             { "Profit/dag", 110, function(r) return short(r[7]) end,
+               function(r) return r[7] end } } },
   { key = "post", title = "Post", hint = "Dine varer i tasken. Scan tjekker AH live, Post sætter næste op (ét klik pr. opslag, 24 t).",
     rows = function() Panel.postRows = Trade:PostRows(); return Panel.postRows end,
     onShow = function() Trade:ScanAll(Trade:PostRows()) end,
     buttons = { { "Scan", function() Trade:ScanAll(Panel.postRows or Trade:PostRows()) end },
                 { "Post næste", function() Trade:PostNext(Panel.postRows or Trade:PostRows()); Panel:Refresh() end } },
-    cols = { { "Antal", 50, function(r) return r[4] end },
-             { "Normalpris", 95, function(r) return short(r.d[MARKET]) end },
+    cols = { { "Antal", 50, function(r) return r[4] end,
+               function(r) return r[4] end },
+             { "Normalpris", 95, function(r) return short(r.d[MARKET]) end,
+               function(r) return r.d[MARKET] end },
              { "Sæt op til", 95, function(r)
                  if r.posted then return "|cff999999sat op|r" end
                  local sc = Trade.scan[r[1]]
                  if not sc then return "|cff999999scanner …|r" end
                  if sc.failed then return "|cffff5555intet svar|r" end
-                 return "|cff33ff33" .. short(r.price) .. "|r" end },
+                 return "|cff33ff33" .. short(r.price) .. "|r" end,
+               function(r) return r.price end },
              { "Billigste", 95, function(r)
                  local sc = Trade.scan[r[1]]
-                 return sc and not sc.failed and (sc.cheapest and short(sc.cheapest) or "ingen") or "" end } } },
+                 return sc and not sc.failed and (sc.cheapest and short(sc.cheapest) or "ingen") or "" end,
+               function(r) return Trade.scan[r[1]] and Trade.scan[r[1]].cheapest end } } },
   { key = "cancel", title = "Cancel", hint = "Dine auktioner. Røde er underbudt. Annuller næste (ét klik pr. auktion; depositum går tabt).",
     rows = function() Panel.cancelRows = Trade:CancelRows(); return Panel.cancelRows end,
     onShow = function() Trade:QueryOwned(); C_Timer.After(1, function() Trade:ScanOwned() end) end,
     buttons = { { "Scan", function() Trade:QueryOwned(); C_Timer.After(1, function() Trade:ScanOwned() end) end },
                 { "Annuller næste", function() Trade:CancelNext(); Panel:Refresh() end } },
-    cols = { { "Antal", 50, function(r) return r[4] end },
-             { "Din pris", 95, function(r) return short(r.unit) end },
+    cols = { { "Antal", 50, function(r) return r[4] end,
+               function(r) return r[4] end },
+             { "Din pris", 95, function(r) return short(r.unit) end,
+               function(r) return r.unit end },
              { "Billigste", 95, function(r)
                  if not r.scanned then return "|cff999999scanner …|r" end
-                 return r.cheapest and short(r.cheapest) or "ingen andre" end },
+                 return r.cheapest and short(r.cheapest) or "ingen andre" end,
+               function(r) return r.cheapest end },
              { "Status", 95, function(r)
                  if r.cancelled then return "|cff999999annulleret|r" end
                  if not r.scanned then return "" end
-                 return r.undercut and "|cffff5555underbudt|r" or "|cff33ff33billigst|r" end } } },
+                 return r.undercut and "|cffff5555underbudt|r" or "|cff33ff33billigst|r" end,
+               function(r) return r.scanned and (r.undercut and 1 or 0) or nil end } } },
   { key = "ledger", title = "Regnskab", hint = "Dine AH-køb og -salg fra posten (åbn postkassen for at opdatere). Sidste 30 dage.",
     rows = function() return Trade:LedgerRows() end,
     onClick = function() end,
-    cols = { { "Solgt", 60, function(r) return r.soldN > 0 and r.soldN or "–" end },
-             { "Indtægt", 95, function(r) return r.soldG > 0 and short(r.soldG) or "–" end },
-             { "Købt for", 95, function(r) return r.boughtG > 0 and short(r.boughtG) .. " (" .. r.boughtN .. ")" or "–" end },
+    cols = { { "Solgt", 60, function(r) return r.soldN > 0 and r.soldN or "–" end,
+               function(r) return r.soldN end },
+             { "Indtægt", 95, function(r) return r.soldG > 0 and short(r.soldG) or "–" end,
+               function(r) return r.soldG end },
+             { "Købt for", 95, function(r) return r.boughtG > 0 and short(r.boughtG) .. " (" .. r.boughtN .. ")" or "–" end,
+               function(r) return r.boughtG end },
              { "Resultat", 95, function(r)
                  if not r.result then return "|cff999999på lager|r" end
-                 return (r.result >= 0 and "|cff33ff33" or "|cffff5555-") .. short(math.abs(r.result)) .. "|r" end } } },
+                 return (r.result >= 0 and "|cff33ff33" or "|cffff5555-") .. short(math.abs(r.result)) .. "|r" end,
+               function(r) return r.result end } } },
   { key = "watch", title = "Watchlist", hint = "Telefon-alarm når en vare er til salg til din pris. Højreklik en vare i de andre faner for at tilføje.",
     rows = function() return Watch:Rows() end,
     always = true,
     buttons = { { "Tilføj vare", function() Watch:Ask("") end } },
     onRightClick = function(r) Watch:Remove(r[1]); Panel:Refresh() end,
-    cols = { { "Maks pris", 100, function(r) return short(r.w.price) end },
-             { "Min. antal", 60, function(r) return (r.w.qty or 1) > 1 and r.w.qty or "1" end },
-             { "Billigst nu", 100, function(r) return r.d and short(r.d[CUR_MIN]) or "–" end },
+    cols = { { "Maks pris", 100, function(r) return short(r.w.price) end,
+               function(r) return r.w.price end },
+             { "Min. antal", 60, function(r) return (r.w.qty or 1) > 1 and r.w.qty or "1" end,
+               function(r) return r.w.qty or 1 end },
+             { "Billigst nu", 100, function(r) return r.d and short(r.d[CUR_MIN]) or "–" end,
+               function(r) return r.d and r.d[CUR_MIN] end },
              { "Status", 100, function(r)
                  local cur = r.d and r.d[CUR_MIN]
                  if not cur then return "|cff999999ukendt|r" end
-                 return cur <= r.w.price and "|cff33ff33til din pris|r" or "|cff999999over grænsen|r" end } } },
+                 return cur <= r.w.price and "|cff33ff33til din pris|r" or "|cff999999over grænsen|r" end,
+               function(r) return r.d and r.d[CUR_MIN] and (r.d[CUR_MIN] <= r.w.price and 1 or 0) or nil end } } },
 }
 
 local function ahFrame()
@@ -1376,31 +1417,226 @@ function Panel:Rows()
   return out
 end
 
+local function num(x) return type(x) == "number" and x or 0 end
+
+Panel.sort = {}   -- per tab key: { col = 0 (name) or 1..4, desc = true/false }
+
+-- Click a header: first click sorts (numbers high to low, names A to Z), the next flips it.
+function Panel:SortBy(c)
+  local tab = TABS[self.tab]
+  if c > 0 and not tab.cols[c] then return end
+  local cur = self.sort[tab.key]
+  if cur and cur.col == c then
+    cur.desc = not cur.desc
+  else
+    self.sort[tab.key] = { col = c, desc = c > 0 }
+  end
+  self.offset = 0
+  self:Refresh()
+end
+
+function Panel:SortedRows()
+  local rows = self:Rows()
+  local tab = TABS[self.tab]
+  local sort = self.sort[tab.key]
+  if not sort then return rows end
+  local key
+  if sort.col == 0 then
+    key = function(r) return tostring(r[2] or ""):lower() end
+  else
+    local col = tab.cols[sort.col]
+    if not col then return rows end
+    key = col[4] or function(r) return (tostring(col[3](r) or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
+  end
+  local keyed = {}
+  for i, r in ipairs(rows) do
+    local ok, v = pcall(key, r)
+    if not ok or v == false then v = nil end
+    keyed[i] = { r = r, v = v, i = i }
+  end
+  local desc = sort.desc
+  table.sort(keyed, function(a, b)
+    local x, y = a.v, b.v
+    if x == nil or y == nil then              -- rows without a value always last
+      if x == nil and y == nil then return a.i < b.i end
+      return y == nil
+    end
+    if type(x) ~= type(y) then x, y = tostring(x), tostring(y) end
+    if x == y then return a.i < b.i end
+    if desc then return x > y end
+    return x < y
+  end)
+  local out = {}
+  for i, k in ipairs(keyed) do out[i] = k.r end
+  return out
+end
+
+-- Same size as the AH window; the number of rows follows the height.
+function Panel:Layout()
+  local f, ah = self.frame, ahFrame()
+  local w = ah and ah.GetWidth and num((ah:GetWidth())) or 0
+  local h = ah and ah.GetHeight and num((ah:GetHeight())) or 0
+  if w < 500 or h < 300 then w, h = DEFAULT_W, DEFAULT_H end
+  local resized = self.width ~= w
+  self.width, self.height = w, h
+  self.rows = math.max(8, math.floor((h - TOP_H - BOTTOM_H) / ROW_H))
+  self.nameW = math.max(192, math.floor(w * NAME_SHARE))
+  f:SetSize(w, h)
+  f.footer:SetWidth(w - 28 - 236)
+  for i = #f.lines + 1, self.rows do self:CreateLine(i) end
+  if resized and f.placeTabs then f.placeTabs() end
+end
+
+function Panel:SelectTab()
+  local f = self.frame
+  if f.nativeTabs and PanelTemplates_SetTab and pcall(PanelTemplates_SetTab, f, self.tab) then return end
+  for i, b in ipairs(f.tabs) do
+    if i == self.tab then b:LockHighlight() else b:UnlockHighlight() end
+  end
+end
+
+-- Tabs under the window, like the AH window's own. Uses the game's tab
+-- template when there is one, else plain buttons.
+function Panel:CreateTabs()
+  local f = self.frame
+  f.tabs, f.Tabs = {}, {}
+  local template
+  for _, name in ipairs({ "PanelTabButtonTemplate", "CharacterFrameTabButtonTemplate" }) do
+    local ok, b = pcall(CreateFrame, "Button", "WoWAHPanelFrameTab1", f, name)
+    if ok and b then template, f.tabs[1] = name, b; break end
+  end
+  f.nativeTabs = template ~= nil
+  for i, tab in ipairs(TABS) do
+    local b = f.tabs[i]
+    if not b then
+      if template then
+        b = CreateFrame("Button", "WoWAHPanelFrameTab" .. i, f, template)
+      else
+        b = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+        b:SetSize(76, 22)
+      end
+      f.tabs[i] = b
+    end
+    f.Tabs[i] = b
+    b:SetID(i)
+    b:SetText(tab.title)
+    b:SetScript("OnClick", function()
+      Panel.tab = i; Panel.offset = 0; WoWAHTooltipDB.panelTab = i
+      Trade.lastError = nil
+      if tab.onShow and hasModernAH() then
+        local ok, err = pcall(tab.onShow)
+        if not ok then Trade.lastError = tostring(err) end
+      end
+      if PlaySound and SOUNDKIT and SOUNDKIT.IG_CHARACTER_INFO_TAB then pcall(PlaySound, SOUNDKIT.IG_CHARACTER_INFO_TAB) end
+      Panel:Refresh()
+    end)
+  end
+  -- The modern template has keyed textures and sits side by side; the classic one overlaps.
+  -- (Forever has the modern one; Auctionator uses 3 px there and -14 on classic clients.)
+  local gap = (template and not f.tabs[1].LeftActive) and -14 or 3
+  local function place(padding)
+    local total = 0
+    for i, b in ipairs(f.tabs) do
+      if template and PanelTemplates_TabResize then pcall(PanelTemplates_TabResize, b, padding) end
+      b:ClearAllPoints()
+      if i == 1 then
+        b:SetPoint("TOPLEFT", f, "BOTTOMLEFT", template and 11 or 8, template and 2 or -2)
+      else
+        b:SetPoint("LEFT", f.tabs[i - 1], "RIGHT", template and gap or 2, 0)
+      end
+      total = total + num((b:GetWidth())) + (i > 1 and (template and gap or 2) or 0)
+    end
+    return total
+  end
+  -- Ten tabs must fit under the window: tighten the padding until they do.
+  f.placeTabs = function()
+    for _, padding in ipairs({ 0, -6, -12, -18, -24 }) do
+      if place(padding) <= (Panel.width or DEFAULT_W) - 20 then break end
+    end
+  end
+  f.placeTabs()
+  if template and PanelTemplates_SetNumTabs then pcall(PanelTemplates_SetNumTabs, f, #TABS) end
+end
+
+function Panel:CreateLine(i)
+  local f = self.frame
+  local line = CreateFrame("Button", nil, f)
+  line:SetSize((self.width or DEFAULT_W) - 24, ROW_H)
+  line:SetPoint("TOPLEFT", f, "TOPLEFT", 12, -TOP_H - (i - 1) * ROW_H)
+  line:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
+  line.name = line:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  line.name:SetPoint("LEFT", line, "LEFT", 4, 0)
+  line.name:SetWidth(192)
+  line.name:SetJustifyH("LEFT")
+  line.name:SetWordWrap(false)
+  line.cells = {}
+  for c = 1, 4 do
+    local cell = line:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    cell:SetJustifyH("RIGHT")
+    line.cells[c] = cell
+  end
+  line:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+  line:SetScript("OnClick", function(self, button)
+    local tab = TABS[Panel.tab]
+    if not self.row then return end
+    if button == "RightButton" then
+      if tab.onRightClick then tab.onRightClick(self.row) else Watch:AskRow(self.row) end
+      return
+    end
+    if tab.onClick then tab.onClick(self.row) else searchAH(self.row[2]) end
+  end)
+  line:SetScript("OnEnter", function(self)
+    local tab = TABS[Panel.tab]
+    if tab.onEnter and self.row then tab.onEnter(self, self.row); return end
+    local id = self.row and tonumber(tostring(self.row[1]):match("^(%d+)"))
+    if id then
+      GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+      GameTooltip:SetHyperlink("item:" .. id)
+      GameTooltip:Show()
+    end
+  end)
+  line:SetScript("OnLeave", function() GameTooltip:Hide() end)
+  line:Hide()
+  f.lines[i] = line
+  return line
+end
+
 function Panel:Refresh()
   local f, tab = self.frame, TABS[self.tab]
   local liveMin = WoWAH_Data and WoWAH_Data.liveAt and math.floor((time() - WoWAH_Data.liveAt) / 60)
   if f.scan then f.scan:SetText(Trade.snipe.busy and "Scanner …" or "Scan AH") end
   f.title:SetText("AH-analyse  |cff999999data " .. ageText()
     .. (liveMin and string.format(", AH-scan for %d min siden", liveMin) or "") .. "|r")
-  for i, b in ipairs(f.tabs) do
-    if i == self.tab then b:LockHighlight() else b:UnlockHighlight() end
-  end
+  self:SelectTab()
   for i, b in ipairs(f.actions) do
     local spec = tab.buttons and tab.buttons[i]
     if spec and (tab.always or hasModernAH()) then b:SetText(spec[1]); b.click = spec[2]; b:Show() else b:Hide() end
   end
-  -- Headers
-  local x = 200
+  -- Column widths: the name takes a fixed share, the rest is split in the columns' proportions.
+  local ROWS, nameW = self.rows, self.nameW
+  local total = 0
+  for _, col in ipairs(tab.cols) do total = total + col[2] end
+  local scale = math.max(1, (self.width - 24 - nameW - 8) / math.max(1, total))
+  local sort = self.sort[tab.key]
+  local function arrow(c)
+    if not (sort and sort.col == c) then return "" end
+    return sort.desc and " |TInterface\\Buttons\\Arrow-Down-Up:12:12:0:-3|t" or " |TInterface\\Buttons\\Arrow-Up-Up:12:12:0:3|t"
+  end
+  f.nameHead.text:SetText("Vare" .. arrow(0))
+  f.nameHead:SetWidth(nameW)
+  local x = nameW + 8
   for i = 1, 4 do
     local col, h = tab.cols[i], f.headers[i]
     if col then
-      h:SetText(col[1]); h:SetWidth(col[2]); h:ClearAllPoints(); h:SetPoint("TOPLEFT", f, "TOPLEFT", 12 + x, -58); h:Show()
-      x = x + col[2]
+      local w = math.floor(col[2] * scale)
+      h.text:SetText(col[1] .. arrow(i)); h:SetWidth(w); h:ClearAllPoints()
+      h:SetPoint("TOPLEFT", f, "TOPLEFT", 12 + x, -28); h:Show()
+      x = x + w
     else
       h:Hide()
     end
   end
-  local okRows, rows = pcall(self.Rows, self)
+  local okRows, rows = pcall(self.SortedRows, self)
   if not okRows then
     Trade.lastError = tostring(rows)
     rows = {}
@@ -1408,17 +1644,20 @@ function Panel:Refresh()
   local maxOffset = math.max(0, #rows - ROWS)
   self.offset = math.min(self.offset or 0, maxOffset)
   for i, line in ipairs(f.lines) do
-    local r = rows[self.offset + i]
+    local r = i <= ROWS and rows[self.offset + i] or nil
     line.row = r
     if r then
+      line:SetWidth(self.width - 24)
+      line.name:SetWidth(nameW - 4)
       line.name:SetText(qname(r))
-      local cx = 200
+      local cx = nameW + 8
       for c = 1, 4 do
         local col, cell = tab.cols[c], line.cells[c]
         if col then
-          cell:SetText(col[3](r)); cell:SetWidth(col[2]); cell:ClearAllPoints()
+          local w = math.floor(col[2] * scale)
+          cell:SetText(col[3](r)); cell:SetWidth(w); cell:ClearAllPoints()
           cell:SetPoint("LEFT", line, "LEFT", cx, 0); cell:Show()
-          cx = cx + col[2]
+          cx = cx + w
         else
           cell:Hide()
         end
@@ -1458,7 +1697,7 @@ function Panel:Refresh()
   elseif #rows == 0 then
     f.footer:SetText(tab.hint .. "\nIngen lige nu. Data " .. age .. "." .. extra)
   else
-    f.footer:SetText(string.format("%s\n%d-%d af %d. Klik = søg på AH, %s, scroll for flere. Data %s.%s", tab.hint,
+    f.footer:SetText(string.format("%s\n%d-%d af %d. Klik = søg på AH, %s, klik på en overskrift = sortér. Data %s.%s", tab.hint,
       self.offset + 1, math.min(self.offset + ROWS, #rows), #rows,
       tab.key == "watch" and "højreklik = fjern" or "højreklik = watchlist", age, extra))
   end
@@ -1466,13 +1705,19 @@ end
 
 function Panel:Create()
   local f = CreateFrame("Frame", "WoWAHPanelFrame", UIParent, "BasicFrameTemplateWithInset")
-  f:SetSize(WIDTH, 112 + ROWS * ROW_H)
+  f:SetSize(DEFAULT_W, DEFAULT_H)
   f:SetFrameStrata("HIGH")
+  if f.SetClampedToScreen then f:SetClampedToScreen(true) end
   f:EnableMouse(true)
   f:SetMovable(true)
   f:RegisterForDrag("LeftButton")
   f:SetScript("OnDragStart", f.StartMoving)
-  f:SetScript("OnDragStop", f.StopMovingOrSizing)
+  f:SetScript("OnDragStop", function(self)
+    self:StopMovingOrSizing()
+    -- Remember where it was dragged to (/ahtt panel nulstil puts it back beside the AH window).
+    local point, _, relPoint, x, y = self:GetPoint(1)
+    if point and x and y then WoWAHTooltipDB.panelPos = { point, relPoint or point, x, y } end
+  end)
   if f.CloseButton then
     f.CloseButton:HookScript("OnClick", function() WoWAHTooltipDB.panelHidden = true end)
   end
@@ -1515,74 +1760,25 @@ function Panel:Create()
   scan:SetScript("OnLeave", function() GameTooltip:Hide() end)
   f.scan = scan
 
-  f.tabs = {}
-  for i, tab in ipairs(TABS) do
-    local b = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
-    b:SetSize(70, 22)
-    b:SetPoint("TOPLEFT", f, "TOPLEFT", 10 + (i - 1) * 72, -28)
-    b:SetText(tab.title)
-    b:SetScript("OnClick", function()
-      Panel.tab = i; Panel.offset = 0; WoWAHTooltipDB.panelTab = i
-      Trade.lastError = nil
-      if tab.onShow and hasModernAH() then
-        local ok, err = pcall(tab.onShow)
-        if not ok then Trade.lastError = tostring(err) end
-      end
-      Panel:Refresh()
-    end)
-    f.tabs[i] = b
+  -- Column headers: click to sort.
+  local function header(c, justify)
+    local h = CreateFrame("Button", nil, f)
+    h:SetHeight(16)
+    h.text = h:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    h.text:SetAllPoints(h)
+    h.text:SetJustifyH(justify)
+    h:SetScript("OnClick", function() Panel:SortBy(c) end)
+    h:SetScript("OnEnter", function(self) self.text:SetTextColor(1, 1, 1) end)
+    h:SetScript("OnLeave", function(self) self.text:SetTextColor(1, 0.82, 0) end)
+    return h
   end
-
-  local nameHead = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-  nameHead:SetPoint("TOPLEFT", f, "TOPLEFT", 16, -58)
-  nameHead:SetText("Vare")
+  f.nameHead = header(0, "LEFT")
+  f.nameHead:SetPoint("TOPLEFT", f, "TOPLEFT", 16, -28)
+  f.nameHead:SetWidth(192)
   f.headers = {}
-  for i = 1, 4 do
-    local h = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    h:SetJustifyH("RIGHT")
-    f.headers[i] = h
-  end
+  for i = 1, 4 do f.headers[i] = header(i, "RIGHT") end
 
   f.lines = {}
-  for i = 1, ROWS do
-    local line = CreateFrame("Button", nil, f)
-    line:SetSize(WIDTH - 24, ROW_H)
-    line:SetPoint("TOPLEFT", f, "TOPLEFT", 12, -72 - (i - 1) * ROW_H)
-    line:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
-    line.name = line:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    line.name:SetPoint("LEFT", line, "LEFT", 4, 0)
-    line.name:SetWidth(192)
-    line.name:SetJustifyH("LEFT")
-    line.name:SetWordWrap(false)
-    line.cells = {}
-    for c = 1, 4 do
-      local cell = line:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-      cell:SetJustifyH("RIGHT")
-      line.cells[c] = cell
-    end
-    line:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-    line:SetScript("OnClick", function(self, button)
-      local tab = TABS[Panel.tab]
-      if not self.row then return end
-      if button == "RightButton" then
-        if tab.onRightClick then tab.onRightClick(self.row) else Watch:AskRow(self.row) end
-        return
-      end
-      if tab.onClick then tab.onClick(self.row) else searchAH(self.row[2]) end
-    end)
-    line:SetScript("OnEnter", function(self)
-      local tab = TABS[Panel.tab]
-      if tab.onEnter and self.row then tab.onEnter(self, self.row); return end
-      local id = self.row and tonumber(tostring(self.row[1]):match("^(%d+)"))
-      if id then
-        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-        GameTooltip:SetHyperlink("item:" .. id)
-        GameTooltip:Show()
-      end
-    end)
-    line:SetScript("OnLeave", function() GameTooltip:Hide() end)
-    f.lines[i] = line
-  end
 
   f.actions = {}
   for i = 1, 2 do
@@ -1595,8 +1791,9 @@ function Panel:Create()
   end
   f.footer = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
   f.footer:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 14, 10)
-  f.footer:SetWidth(WIDTH - 28 - 236)
+  f.footer:SetWidth(DEFAULT_W - 28 - 236)
   f.footer:SetJustifyH("LEFT")
+  if f.footer.SetJustifyV then f.footer:SetJustifyV("BOTTOM") end
 
   f:EnableMouseWheel(true)
   f:SetScript("OnMouseWheel", function(_, delta)
@@ -1604,6 +1801,8 @@ function Panel:Create()
     Panel:Refresh()
   end)
   self.frame = f
+  self:Layout()
+  self:CreateTabs()
 end
 
 function Panel:Show()
@@ -1611,15 +1810,23 @@ function Panel:Show()
   self.tab = WoWAHTooltipDB.panelTab or self.tab or 1
   if not TABS[self.tab] then self.tab = 1 end
   local ah = ahFrame()
+  self:Layout()
   self.frame:ClearAllPoints()
-  if ah then
+  local pos = WoWAHTooltipDB.panelPos
+  if pos and pos[1] and pos[3] and pos[4] then
+    self.frame:SetPoint(pos[1], UIParent, pos[2] or pos[1], pos[3], pos[4])
+  elseif ah then
     self.frame:SetPoint("TOPLEFT", ah, "TOPRIGHT", 4, 0)
   else
     self.frame:SetPoint("CENTER")
   end
   self.frame:Show()
   local tab = TABS[self.tab]
-  if tab.onShow and hasModernAH() then tab.onShow() end
+  Trade.lastError = nil
+  if tab.onShow and hasModernAH() then
+    local ok, err = pcall(tab.onShow)
+    if not ok then Trade.lastError = tostring(err) end
+  end
   self:Refresh()
 end
 
@@ -1724,6 +1931,11 @@ SlashCmdList.WOWAHTOOLTIP = function(msg)
     print(topic and ("|cff66ccffAH Tooltip:|r Telefon-alarmer går til ntfy-emnet " .. topic
       .. ". Skriv /reload, så sender sync-scriptet en testbesked inden for et minut.")
       or "|cff66ccffAH Tooltip:|r Telefon-alarmer slået fra.")
+    return
+  elseif msg == "panel nulstil" or msg == "panel reset" then
+    WoWAHTooltipDB.panelPos, WoWAHTooltipDB.panelHidden = nil, nil
+    if Panel.frame then Panel:Hide() end
+    Panel:Show()
     return
   elseif msg == "panel" then
     Panel:Toggle()

@@ -109,6 +109,10 @@ disenchant-tabellen med WoW Forever-guiden. Ændrer den sig, opretter collectore
 Når du åbner auktionshuset, kommer et panel frem ved siden af med fanerne **Køb nu**, **Sælg nu**, **Flip** og
 **Disenchant** (samme lister som dashboardet, højst 150 pr. fane). Klik på en vare for at søge efter den på AH
 (Auctionators søgning hvis den er installeret). Scroll for flere.
+Panelet har samme størrelse som AH-vinduet og faner i bunden. Klik på en kolonneoverskrift for at sortere
+(klik igen for at vende rækkefølgen). Træk i vinduet for at flytte det; `/ahtt panel nulstil` sætter det tilbage.
+Panelet har samme størrelse som AH-vinduet og faner i bunden. Klik på en kolonneoverskrift for at sortere
+(klik igen for at vende rækkefølgen). Træk i vinduet for at flytte det; `/ahtt panel nulstil` sætter det tilbage.
 Derudover:
 - **Sniper**: *Scan hele AH* (højst hvert 15. min) finder opslag under 60 % af normalprisen (`/ahtt snipe 50`
   ændrer grænsen) eller under vendorprisen, sorteret efter fortjeneste.
