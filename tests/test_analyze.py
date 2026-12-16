@@ -84,6 +84,45 @@ class AnalyzeItem(unittest.TestCase):
             x["mv"] = 120
         self.assertEqual(self.run_item(r)["market"], 120)
 
+    def shifted(self, days_before, days_after, old, new, sold_after=10, sold_before=10):
+        """An item at `old` that moved to `new` and stayed there."""
+        r = rows((days_before + days_after) * 24, old, old, sold=sold_before, sold_value=sold_before * old)
+        for x in r[days_before * 24:]:
+            x.update(p10=new, median=new, min=new, sold=sold_after, sold_value=sold_after * new)
+        return r
+
+    def test_lasting_drop_lowers_the_normal_price(self):
+        # Death Lotus: 8g for six days, then 3g for four and a half. The cheap
+        # days are fewer sales than the dear ones, but they are what it sells for now.
+        it = self.run_item(self.shifted(6, 4, 80_000, 30_000, sold_after=8))
+        self.assertEqual(it["market"], 30_000)
+        self.assertLess(it["buy_below"], 30_000)
+
+    def test_one_cheap_day_is_still_a_bargain(self):
+        it = self.run_item(self.shifted(9, 1, 80_000, 30_000))
+        self.assertEqual(it["market"], 80_000)
+
+    def test_lasting_drop_outside_the_band_is_kept(self):
+        # A steady item (band 1.5x) that fell to a fifth: those hours are the
+        # new level, not outliers.
+        it = self.run_item(self.shifted(10, 4, 1_000, 200))
+        self.assertEqual(it["market"], 200)
+        self.assertEqual(it["hours"], 14 * 24)
+
+    def test_lasting_rise_follows_when_it_sells(self):
+        it = self.run_item(self.shifted(10, 4, 100, 300))
+        self.assertEqual(it["market"], 300)
+
+    def test_unsold_dear_listings_are_no_new_level(self):
+        it = self.run_item(self.shifted(10, 4, 100, 300, sold_after=0))
+        self.assertEqual(it["market"], 100)
+        self.assertEqual(it["hours"], 10 * 24)
+
+    def test_slow_seller_follows_cheaper_listings(self):
+        # Sold at 100 last week; listed at 50 for days since and nobody buys.
+        it = self.run_item(self.shifted(10, 4, 100, 50, sold_after=0, sold_before=1))
+        self.assertEqual(it["market"], 50)
+
 
 class Crafting(unittest.TestCase):
     def test_cheapest_source_per_reagent(self):
