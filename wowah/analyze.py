@@ -104,15 +104,31 @@ def band_width(values, ref):
     return min(BAND_MAX, max(BAND_MIN, math.exp(BAND_K * 1.4826 * mad)))
 
 
-def weighted_median(pairs):
+def weighted_quantile(pairs, q):
+    """The value at quantile `q` of (value, weight) pairs."""
     pairs = sorted(pairs)
+    if not pairs:
+        return None
     total = sum(w for _, w in pairs)
     run = 0
     for v, w in pairs:
         run += w
-        if run >= total / 2:
+        if run >= total * q:
             return v
-    return None
+    return pairs[-1][0]
+
+
+def weighted_median(pairs):
+    return weighted_quantile(pairs, 0.5)
+
+
+def sale_price(r):
+    return r["sold_value"] / r["sold"]
+
+
+def counted(r):
+    """A row whose sales come from the current estimate and has some."""
+    return (r.get("sv") or 0) >= SALES_VERSION and bool(r["sold"])
 
 
 def cap_sales(sales, hours, priced):
@@ -144,19 +160,37 @@ def analyze_item(key, rows, last_rows_by_item, cfg, tz, sales_days, vendor=None,
         return None
     # Each item gets its own band of normal movement, learned from its history.
     # Hours outside it (someone listing a 1s item at 500g) are left out.
-    ref = median([price_of(r) for r in priced])
-    width = band_width([price_of(r) for r in priced], ref)
-    priced = [r for r in priced if ref / width <= price_of(r) <= ref * width] or priced
+    all_prices = [price_of(r) for r in priced]
+    ref = median(all_prices)
+    width = band_width(all_prices, ref)
+    lo, hi = ref / width, ref * width
+    # A price that has held for most of the last three days is the new level,
+    # not an outlier, so the band stretches to take it in. A lower level always
+    # counts: cheap listings nobody clears are real. A higher one only counts
+    # when buyers have paid it (silly listings can sit unsold for days).
+    since = priced[-1]["ts"] - RECENT_HOURS * 3600
+    now_prices = [price_of(r) for r in priced if r["ts"] >= since]
+    if len(now_prices) >= MIN_HOURS:
+        level = median(now_prices)
+        if level < lo:
+            lo = level / width
+        elif level > hi:
+            paid = sum(r["sold"] for r in rows if r["ts"] >= since and counted(r)
+                       and level / width <= sale_price(r) <= level * width)
+            if paid >= MIN_SALES_FOR_PRICE:
+                hi = level * width
+    priced = [r for r in priced if lo <= price_of(r) <= hi] or priced
     # Sales: only rows from the current estimate (relists and undercut cancels
     # not counted), and not hours whose sales averaged a price above the band.
-    sales = [r for r in rows if (r.get("sv") or 0) >= SALES_VERSION and r["sold"]
-             and r["sold_value"] / r["sold"] <= ref * width]
+    sales = [r for r in rows if counted(r) and sale_price(r) <= hi]
     mins = [r["min"] for r in priced]
     prices = [price_of(r) for r in priced]
     # Normal price leans on the last three days, so a lasting price change
-    # (a doubled price that keeps selling) is picked up within days.
-    recent = [price_of(r) for r in priced if r["ts"] >= priced[-1]["ts"] - RECENT_HOURS * 3600]
-    listed = median(recent if len(recent) >= MIN_HOURS else prices)
+    # (a doubled price that keeps selling, a crash that stays) is picked up
+    # within days.
+    recent = [price_of(r) for r in priced if r["ts"] >= since]
+    recent_listed = median(recent) if len(recent) >= MIN_HOURS else None
+    listed = recent_listed or median(prices)
     q25_min = quantile(mins, 0.25)
     q75_price = quantile(prices, 0.75)
     iqr = (quantile(prices, 0.75) or 0) - (quantile(prices, 0.25) or 0)
@@ -166,9 +200,17 @@ def analyze_item(key, rows, last_rows_by_item, cfg, tz, sales_days, vendor=None,
     sold_per_day = sold / sales_days if sales_days else 0
     # Normal price: what it sells for, not what it is listed for. Items that
     # sit unsold at silly prices (grey boots at 172g) would otherwise look
-    # like huge bargains. Use the median sale price when there are sales.
-    sale_prices = [(r["sold_value"] / r["sold"], r["sold"]) for r in sales]
-    sale_median = weighted_median(sale_prices) if sold >= MIN_SALES_FOR_PRICE else None
+    # like huge bargains. Use the median sale price when there are sales:
+    # those of the last three days when there are enough of them, so the
+    # price of a week ago doesn't outvote today's.
+    recent_sales = [r for r in sales if r["ts"] >= since]
+    fresh = sum(r["sold"] for r in recent_sales) >= MIN_SALES_FOR_PRICE
+    sale_prices = [(sale_price(r), r["sold"]) for r in (recent_sales if fresh else sales)]
+    sale_median = weighted_median(sale_prices) if fresh or sold >= MIN_SALES_FOR_PRICE else None
+    if sale_median and not fresh and recent_listed:
+        # Too few sales lately to say what buyers pay now. Listings that have
+        # stood cheaper than the old sales for days show it is no longer that.
+        sale_median = min(sale_median, recent_listed)
     market = sale_median or listed
     if vendor_buy and sale_median and sale_median > LIMITED_VENDOR * vendor_buy:
         # Buyers pay far more than the vendor price, so the vendor's stock must
@@ -190,21 +232,10 @@ def analyze_item(key, rows, last_rows_by_item, cfg, tz, sales_days, vendor=None,
         buy_below = max(buy_below, min(q25_min, vendor - 1))
     # Sell target: what the dearer sales actually fetched, not what is listed.
     if sale_median:
-        top = sorted(sale_prices)
-        run, q75_sale = 0, top[-1][0]
-        for v, w in top:
-            run += w
-            if run >= 0.75 * sold:
-                q75_sale = v
-                break
+        q75_sale = weighted_quantile(sale_prices, 0.75)
         sell_above = max(market, min(q75_sale, market * 1.5))
         # The dearest price buyers have really paid (90th percentile).
-        run, sale_hi = 0, top[-1][0]
-        for v, w in top:
-            run += w
-            if run >= 0.9 * sold:
-                sale_hi = v
-                break
+        sale_hi = weighted_quantile(sale_prices, 0.9)
     else:
         sale_hi = None
         sell_above = max(market, min(q75_price, market * 1.5))
@@ -226,7 +257,8 @@ def analyze_item(key, rows, last_rows_by_item, cfg, tz, sales_days, vendor=None,
     cur_qty = current["qty"] if current else 0
     return {
         "key": key,
-        "ref": rint(ref),
+        "lo": lo,
+        "hi": hi,
         "sale_hi": rint(sale_hi),
         "vendor_buy": vendor_buy,
         "band": round(width, 2),
@@ -595,12 +627,11 @@ def build(cfg):
         daily_by_item.setdefault(r["item"], []).append(r)
     for it in items[:MAX_ITEM_FILES]:
         rows = sorted(by_item[it["key"]], key=lambda r: r["ts"])
-        ref = it.pop("ref", None)
-        width = it.pop("band", None) or BAND_MAX
+        lo, hi = it.pop("lo", None), it.pop("hi", None)
 
-        def clip(v, ref=ref, width=width):
+        def clip(v, lo=lo, hi=hi):
             # Leave joke prices out of the charts too.
-            return None if v is None or (ref and not ref / width <= v <= ref * width) else v
+            return None if v is None or (hi and not lo <= v <= hi) else v
         series = {
             "hourly": [[r["ts"], clip(r["min"]), clip(price_of(r)), clip(r["median"]), r["qty"],
                         r["sold"] if (r.get("sv") or 0) >= SALES_VERSION else None] for r in rows],
@@ -616,7 +647,8 @@ def build(cfg):
     # weekday/hour profiles live in the per-item files to keep it small.
     shown = items
     for it in items:
-        it.pop("ref", None)
+        it.pop("lo", None)
+        it.pop("hi", None)
         it.pop("band", None)
         it.pop("sale_hi", None)
         it.pop("weekday", None)

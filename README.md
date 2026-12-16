@@ -19,7 +19,10 @@ Standard er **EU · PvP · Alliance**.
 
 ### Hvordan anbefalingerne regnes ud
 
-- **Normalpris**: medianen af markedsprisen (10 % billigste) de sidste 14 dage.
+- **Normalpris**: medianen af hvad varen er solgt for de seneste 3 døgn. Har den solgt færre end 5 i de 3 døgn,
+  bruges alle salg i perioden (dog aldrig højere end det den har været udbudt til de seneste 3 døgn), og har den
+  slet ikke solgt, bruges udbudsprisen de seneste 3 døgn. Et prisfald eller en prisstigning der holder, slår
+  altså igennem efter cirka halvandet døgn, mens et enkelt billigt døgn stadig tæller som et godt køb.
 - **Køb under**: den laveste af (a) de 25 % billigste timer og (b) en pris hvor du tjener mindst 15 %
   efter 5 % AH-gebyr, når du sælger til normalprisen.
 - **Sælg over**: den højeste af normalprisen og de 25 % dyreste timer.
