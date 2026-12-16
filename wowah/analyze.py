@@ -31,6 +31,8 @@ MAX_ITEM_FILES = 2000
 MIN_TIME_GAIN = 0.05     # best day/hour only shown when it is at least 5 % dearer
 MAX_DAYS_TO_SELL = 7     # skip buys that would sit on the AH longer than this
 BUY_DAYS = 2             # buy at most this many days of sales
+WALL_DAYS = 1            # a "wall" of cheap supply: more than this many days of sales ...
+WALL_SHARE = 0.5         # ... and more than this share of what is listed, below the normal price
 MAX_CRAFTS = 600
 MAX_DE_BUY = 10        # at most this many of one item to disenchant per deal
 MIN_DE_ROI = 0.05      # the disenchant page lists buys that earn at least this much
@@ -295,6 +297,13 @@ def cheap_quantity(snapshot, key, limit):
     return qty, cost
 
 
+def is_wall(below, listed, sold_per_day):
+    """After a buy: `below` units are still listed under the normal price, out
+    of `listed` in all. True when that is the going price rather than a dip:
+    more than WALL_DAYS of sales and most of what is for sale."""
+    return below > sold_per_day * WALL_DAYS and below > WALL_SHARE * listed
+
+
 # Crafts with a daily (or longer) cooldown: transmutes and a few classics.
 COOLDOWN_CRAFTS = {"Mooncloth", "Refined Deeprock Salt", "Cured Rugged Hide"}
 TRANSMUTED = {"Arcanite Bar", "Living Essence", "Essence of Earth", "Essence of Water", "Essence of Air",
@@ -557,9 +566,16 @@ def build(cfg):
             # sell before ours does. Skip buys that would pile up.
             days = None
             if not vendor_sale and take:
-                competing = max(0, cheap_quantity(snapshot, it["key"], market)[0] - qty)
+                # Everything still listed below the normal price after our buy
+                # is cheaper than ours, including the cheap units we leave.
+                below = cheap_quantity(snapshot, it["key"], market)[0]
+                competing = max(0, below - take)
                 days = round((competing + take) / it["sold_per_day"], 1)
-                if days > MAX_DAYS_TO_SELL:
+                # A wall: most of what is left on the AH is below the normal
+                # price and it is more than a day of sales. Then that is the
+                # going price (a falling market), not a dip one buyer can lift.
+                left = max(0, (it["cur_qty"] or 0) - take)
+                if days > MAX_DAYS_TO_SELL or is_wall(competing, left, it["sold_per_day"]):
                     take = 0
             avg_cost = cost / qty if qty else cur
             profit_unit = resale - avg_cost

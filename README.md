@@ -26,6 +26,10 @@ Standard er **EU · PvP · Alliance**.
 - **Køb under**: den laveste af (a) de 25 % billigste timer og (b) en pris hvor du tjener mindst 15 %
   efter 5 % AH-gebyr, når du sælger til normalprisen.
 - **Sælg over**: den højeste af normalprisen og de 25 % dyreste timer.
+- **Køb nu** springer en vare over, når det billige udbud er en mur og ikke et dyk: hvis der efter dit køb stadig
+  ligger mere end et døgns salg under normalprisen, og det er over halvdelen af alt der er til salg, er det den
+  nye pris (et faldende marked), som du ikke kan købe op. Alt der ligger billigere end din salgspris, tæller også
+  med i hvor længe du må vente på at sælge (højst 7 døgn).
 - Kun varer der sælger mindst 1 gang om dagen kommer på listerne. Anbefalingerne starter efter ca. 12 timer
   og bliver gode efter 1 til 2 uger, når ugedagsmønstrene har data.
 
