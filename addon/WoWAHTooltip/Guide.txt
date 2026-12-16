@@ -73,6 +73,9 @@ logout.
 Fanerne sidder i bunden af vinduet. Klik på en kolonneoverskrift for at
 sortere, og klik igen for at vende rækkefølgen. Du kan trække vinduet et andet
 sted hen; /ahtt panel nulstil sætter det tilbage ved siden af auktionshuset.
+Fluebenet "Kun det jeg har råd til" (Køb nu, Flip, Disenchant og Sniper)
+skjuler varer, der koster mere end dit guld, og regner antal og profit for det,
+du kan købe.
   Køb nu      varer der er billigere end normalt lige nu
   Sælg nu     varer der er dyrere end normalt: sælg hvis du har dem
   Flip        køb under, sælg over

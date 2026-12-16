@@ -910,7 +910,7 @@ end
 
 local ROW_H = 20
 local DEFAULT_W, DEFAULT_H = 800, 540      -- used when the AH window's size is unknown
-local TOP_H, BOTTOM_H = 46, 56             -- title + column headers, footer + buttons
+local TOP_H, BOTTOM_H = 46, 62             -- title + column headers, footer + buttons
 local NAME_SHARE = 0.30                    -- part of the width used by the item name
 local SELL_TO = { "AH", "Vendor", "DE" }
 local QCOLOR = { [0] = "9d9d9d", "ffffff", "1eff00", "0070dd", "a335ee", "ff8000" }
@@ -929,15 +929,33 @@ local function deSkillOk(row)
   return not (skill and row[9] and row[9] > skill)
 end
 
+-- "Kun det jeg har råd til": hide what costs more than the gold on this character,
+-- and count quantity and profit for what the gold covers.
+local function purse() return GetMoney and GetMoney() or 0 end
+
+local function affordQty(r)
+  local qty, price = r[4] or 0, r[5]
+  if not (WoWAHTooltipDB.afford and price and price > 0) then return qty end
+  return math.min(qty, math.floor(purse() / price))
+end
+
+local function affordProfit(r)
+  local qty, can = r[4] or 0, affordQty(r)
+  if can == qty or qty == 0 or not r[6] then return r[6] end
+  return math.floor(r[6] * can / qty)
+end
+
 -- Columns after the name: { header, width, function(row) -> text, function(row) -> sort value }
+-- afford(row) -> what one unit costs, for the "råd til" filter.
 local TABS = {
   { key = "buy", title = "Køb nu", hint = "Billigere end normalt: køb og sælg igen.",
-    cols = { { "Antal", 50, function(r) return r[4] end,
-               function(r) return r[4] end },
+    afford = function(r) return r[5] end,
+    cols = { { "Antal", 50, function(r) return affordQty(r) end,
+               function(r) return affordQty(r) end },
              { "Betal højst", 100, function(r) return short(r[5]) end,
                function(r) return r[5] end },
-             { "Profit i alt", 110, function(r) return "|cff33ff33" .. short(r[6]) .. "|r" end,
-               function(r) return r[6] end },
+             { "Profit i alt", 110, function(r) return "|cff33ff33" .. short(affordProfit(r)) .. "|r" end,
+               function(r) return affordProfit(r) end },
              { "Sælg til", 60, function(r) return SELL_TO[r[8]] or "AH" end,
                function(r) return SELL_TO[r[8]] or "AH" end } } },
   { key = "sell", title = "Sælg nu", hint = "Dyrere end normalt lige nu: sælg hvis du har dem.",
@@ -948,6 +966,7 @@ local TABS = {
              { "Over normal", 80, function(r) return "|cffffd919+" .. (r[6] or 0) .. "%|r" end,
                function(r) return r[6] end } } },
   { key = "flip", title = "Flip", hint = "Køb under, sælg over: stor afstand og godt salg.",
+    afford = function(r) return r[4] end,
     cols = { { "Køb under", 100, function(r) return short(r[4]) end,
                function(r) return r[4] end },
              { "Sælg over", 100, function(r) return short(r[5]) end,
@@ -958,16 +977,18 @@ local TABS = {
                function(r) return r[7] end } } },
   { key = "de", title = "Disenchant", hint = "Køb, disenchant og sælg materialerne på AH.",
     filter = deSkillOk,
-    cols = { { "Antal", 50, function(r) return r[4] end,
-               function(r) return r[4] end },
+    afford = function(r) return r[5] end,
+    cols = { { "Antal", 50, function(r) return affordQty(r) end,
+               function(r) return affordQty(r) end },
              { "Betal højst", 100, function(r) return short(r[5]) end,
                function(r) return r[5] end },
-             { "Profit i alt", 110, function(r) return "|cff33ff33" .. short(r[6]) .. "|r" end,
-               function(r) return r[6] end },
+             { "Profit i alt", 110, function(r) return "|cff33ff33" .. short(affordProfit(r)) .. "|r" end,
+               function(r) return affordProfit(r) end },
              { "Ench.", 50, function(r) return r[9] or "–" end,
                function(r) return r[9] end } } },
   { key = "snipe", title = "Sniper", hint = "Fuld scan af AH: opslag under din grænse (standard 60 % af normalpris) eller under vendorpris.",
     rows = function() return Trade.snipe.rows end,
+    afford = function(r) return r.unit end,
     buttons = { { "Scan hele AH", function() Trade:SnipeScan() end } },
     cols = { { "Antal", 50, function(r) return r[4] end,
                function(r) return r[4] end },
@@ -1405,6 +1426,18 @@ end
 
 function Panel:Rows()
   local tab = TABS[self.tab]
+  local rows = self:BaseRows()
+  if not (WoWAHTooltipDB.afford and tab.afford) then return rows end
+  local gold, out = purse(), {}
+  for _, r in ipairs(rows) do
+    local price = tab.afford(r)
+    if not price or price <= gold then out[#out + 1] = r end
+  end
+  return out
+end
+
+function Panel:BaseRows()
+  local tab = TABS[self.tab]
   if tab.rows then return tab.rows() end
   local lists = WoWAH_Data and WoWAH_Data.lists
   local all = (lists and lists[tab.key]) or {}
@@ -1608,6 +1641,14 @@ function Panel:Refresh()
   f.title:SetText("AH-analyse  |cff999999data " .. ageText()
     .. (liveMin and string.format(", AH-scan for %d min siden", liveMin) or "") .. "|r")
   self:SelectTab()
+  if f.afford then
+    if tab.afford then
+      f.afford:SetChecked(WoWAHTooltipDB.afford and true or false)
+      f.afford:Show()
+    else
+      f.afford:Hide()
+    end
+  end
   for i, b in ipairs(f.actions) do
     local spec = tab.buttons and tab.buttons[i]
     if spec and (tab.always or hasModernAH()) then b:SetText(spec[1]); b.click = spec[2]; b:Show() else b:Hide() end
@@ -1688,6 +1729,9 @@ function Panel:Refresh()
   if tab.key == "watch" then
     extra = WoWAHTooltipDB.ntfy and ("\nAlarmer til ntfy-emnet " .. WoWAHTooltipDB.ntfy .. " efter /reload eller logout, mens PC'en er tændt.")
       or "\nIngen telefon endnu: /ahtt ntfy <emne> (se guiden)."
+  end
+  if tab.afford and WoWAHTooltipDB.afford then
+    extra = extra .. "\n|cffffd919Viser kun det du har råd til (" .. money(purse()) .. ").|r"
   end
   if Trade.lastError then
     extra = extra .. "\n|cffff5555Fejl: " .. Trade.lastError:sub(1, 160) .. "|r"
@@ -1789,6 +1833,30 @@ function Panel:Create()
     b:Hide()
     f.actions[i] = b
   end
+  -- "Only what I can afford" on the buying tabs.
+  local okCheck, check = pcall(CreateFrame, "CheckButton", "WoWAHPanelAfford", f, "UICheckButtonTemplate")
+  if okCheck and check then
+    check:SetSize(24, 24)
+    check:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -214, 30)
+    check.label = check:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    check.label:SetPoint("LEFT", check, "RIGHT", 2, 1)
+    check.label:SetText("Kun det jeg har råd til")
+    check:SetScript("OnClick", function(self)
+      WoWAHTooltipDB.afford = self:GetChecked() and true or nil
+      Panel.offset = 0
+      Panel:Refresh()
+    end)
+    check:SetScript("OnEnter", function(self)
+      GameTooltip:SetOwner(self, "ANCHOR_TOP")
+      GameTooltip:AddLine("Kun det jeg har råd til")
+      GameTooltip:AddLine("Skjuler varer, der koster mere end guldet på denne karakter. "
+        .. "Antal og profit regnes for det, du kan købe.", 1, 1, 1, true)
+      GameTooltip:Show()
+    end)
+    check:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    check:Hide()
+    f.afford = check
+  end
   f.footer = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
   f.footer:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 14, 10)
   f.footer:SetWidth(DEFAULT_W - 28 - 236)
@@ -1868,6 +1936,13 @@ function Panel:AttachOpener()
   self.opener:Show()
 end
 
+-- Gold changed (bought or sold something): the "råd til" filter follows.
+local moneyEvents = CreateFrame("Frame")
+moneyEvents:RegisterEvent("PLAYER_MONEY")
+moneyEvents:SetScript("OnEvent", function()
+  if WoWAHTooltipDB.afford and Panel.frame and Panel.frame:IsShown() then Panel:Refresh() end
+end)
+
 local ahEvents = CreateFrame("Frame")
 ahEvents:RegisterEvent("AUCTION_HOUSE_SHOW")
 ahEvents:RegisterEvent("AUCTION_HOUSE_CLOSED")
@@ -1931,6 +2006,11 @@ SlashCmdList.WOWAHTOOLTIP = function(msg)
     print(topic and ("|cff66ccffAH Tooltip:|r Telefon-alarmer går til ntfy-emnet " .. topic
       .. ". Skriv /reload, så sender sync-scriptet en testbesked inden for et minut.")
       or "|cff66ccffAH Tooltip:|r Telefon-alarmer slået fra.")
+    return
+  elseif msg == "råd" or msg == "raad" then
+    WoWAHTooltipDB.afford = (not WoWAHTooltipDB.afford) and true or nil
+    print("|cff66ccffAH Tooltip:|r Kun det du har råd til: " .. (WoWAHTooltipDB.afford and "til" or "fra"))
+    if Panel.frame and Panel.frame:IsShown() then Panel:Refresh() end
     return
   elseif msg == "panel nulstil" or msg == "panel reset" then
     WoWAHTooltipDB.panelPos, WoWAHTooltipDB.panelHidden = nil, nil

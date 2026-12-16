@@ -111,8 +111,12 @@ Når du åbner auktionshuset, kommer et panel frem ved siden af med fanerne **K�
 (Auctionators søgning hvis den er installeret). Scroll for flere.
 Panelet har samme størrelse som AH-vinduet og faner i bunden. Klik på en kolonneoverskrift for at sortere
 (klik igen for at vende rækkefølgen). Træk i vinduet for at flytte det; `/ahtt panel nulstil` sætter det tilbage.
+Fluebenet *Kun det jeg har råd til* på Køb nu, Flip, Disenchant og Sniper skjuler varer, der koster mere end guldet
+på karakteren, og regner antal og profit for det, du kan købe (`/ahtt råd` slår det til og fra).
 Panelet har samme størrelse som AH-vinduet og faner i bunden. Klik på en kolonneoverskrift for at sortere
 (klik igen for at vende rækkefølgen). Træk i vinduet for at flytte det; `/ahtt panel nulstil` sætter det tilbage.
+Fluebenet *Kun det jeg har råd til* på Køb nu, Flip, Disenchant og Sniper skjuler varer, der koster mere end guldet
+på karakteren, og regner antal og profit for det, du kan købe (`/ahtt råd` slår det til og fra).
 Derudover:
 - **Sniper**: *Scan hele AH* (højst hvert 15. min) finder opslag under 60 % af normalprisen (`/ahtt snipe 50`
   ændrer grænsen) eller under vendorprisen, sorteret efter fortjeneste.
