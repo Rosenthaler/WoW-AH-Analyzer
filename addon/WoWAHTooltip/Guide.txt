@@ -76,8 +76,8 @@ sted hen; /ahtt panel nulstil sætter det tilbage ved siden af auktionshuset.
 Fluebenet "Kun det jeg har råd til" (Køb nu, Flip, Disenchant og Sniper)
 skjuler varer, der koster mere end dit guld, og regner antal og profit for det,
 du kan købe.
-På Køb nu skjuler det også køb, hvor der bliver så meget billigt tilbage, at
-det ikke er solgt inden for 12 timer.
+På Køb nu viser det kun køb til videresalg, hvor du har råd til alt, der ligger
+under normalprisen lige nu.
   Køb nu      varer der er billigere end normalt lige nu
   Sælg nu     varer der er dyrere end normalt: sælg hvis du har dem
   Flip        køb under, sælg over
