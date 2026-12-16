@@ -564,7 +564,7 @@ def build(cfg):
             take = qty if vendor_sale else min(qty, max(1, round(it["sold_per_day"] * BUY_DAYS))) if qty else 0
             # Sales velocity: what is already listed below the normal price has to
             # sell before ours does. Skip buys that would pile up.
-            days = None
+            days = below = None
             if not vendor_sale and take:
                 # Everything still listed below the normal price after our buy
                 # is cheaper than ours, including the cheap units we leave.
@@ -590,6 +590,8 @@ def build(cfg):
                               "sell_net": resale,
                               "sell_to": "vendor" if vendor_sale else "ah",
                               "days": days,
+                              # Units listed under the normal price: cheaper than our resale.
+                              "below": below,
                               "profit_unit": rint(profit_unit),
                               "profit_total": rint(profit_unit * take),
                               "roi": round(profit_unit / avg_cost, 2) if avg_cost else None})

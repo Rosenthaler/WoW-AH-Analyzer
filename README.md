@@ -120,10 +120,14 @@ Panelet har samme størrelse som AH-vinduet og faner i bunden. Klik på en kolon
 (klik igen for at vende rækkefølgen). Træk i vinduet for at flytte det; `/ahtt panel nulstil` sætter det tilbage.
 Fluebenet *Kun det jeg har råd til* på Køb nu, Flip, Disenchant og Sniper skjuler varer, der koster mere end guldet
 på karakteren, og regner antal og profit for det, du kan købe (`/ahtt råd` slår det til og fra).
+På Køb nu skjuler det også køb til videresalg, hvor der efter dit køb ligger mere billigt tilbage, end der sælges
+på 12 timer: så længe det ligger der, kan du ikke sælge til normalprisen.
 Panelet har samme størrelse som AH-vinduet og faner i bunden. Klik på en kolonneoverskrift for at sortere
 (klik igen for at vende rækkefølgen). Træk i vinduet for at flytte det; `/ahtt panel nulstil` sætter det tilbage.
 Fluebenet *Kun det jeg har råd til* på Køb nu, Flip, Disenchant og Sniper skjuler varer, der koster mere end guldet
 på karakteren, og regner antal og profit for det, du kan købe (`/ahtt råd` slår det til og fra).
+På Køb nu skjuler det også køb til videresalg, hvor der efter dit køb ligger mere billigt tilbage, end der sælges
+på 12 timer: så længe det ligger der, kan du ikke sælge til normalprisen.
 Derudover:
 - **Sniper**: *Scan hele AH* (højst hvert 15. min) finder opslag under 60 % af normalprisen (`/ahtt snipe 50`
   ændrer grænsen) eller under vendorprisen, sorteret efter fortjeneste.

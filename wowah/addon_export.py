@@ -92,7 +92,8 @@ def list_lines(items, deals, sells, flips, de_buys, crafts=(), reagents=None):
 
     Each row starts with the item key (id, or "id:bonus" for random-suffix
     gear), its name and quality, then the numbers that list shows:
-      buy  = qty, pay at most (per unit), profit in total, roi %, sell to (1 AH, 2 vendor, 3 disenchant)
+      buy  = qty, pay at most (per unit), profit in total, roi %, sell to (1 AH, 2 vendor, 3 disenchant),
+             units listed under the normal price (AH resale only)
       sell = cheapest now, normal price, % over normal
       flip = buy below, sell above, margin per unit after the cut, sold per day
       de   = qty, pay at most, profit in total, roi %, enchanting skill needed
@@ -118,7 +119,7 @@ def list_lines(items, deals, sells, flips, de_buys, crafts=(), reagents=None):
     pct = lambda x: None if x is None else int(round(x * 100))  # noqa: E731
     out = ["  lists = {"]
     out += rows("buy", deals, lambda e, it: [e["suggest_qty"], e.get("limit"), e["profit_total"], pct(e.get("roi")),
-                                              SELL_TO.get(e.get("sell_to"), 1)])
+                                              SELL_TO.get(e.get("sell_to"), 1), e.get("below")])
     out += rows("sell", sells, lambda e, it: [it.get("cur_min"), it.get("market"), pct(e["premium"])])
     out += rows("flip", flips, lambda e, it: [it.get("buy_below"), it.get("sell_above"), e["spread"], it.get("sold_per_day")])
     out += rows("de", [d for d in de_buys if d.get("mats_ok")],

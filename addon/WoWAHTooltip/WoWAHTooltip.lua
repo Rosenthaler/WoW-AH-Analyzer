@@ -945,11 +945,27 @@ local function affordProfit(r)
   return math.floor(r[6] * can / qty)
 end
 
+-- A buy for resale on the AH only pays off once everything cheaper than your
+-- price is gone. With "råd til" on, a buy stays when you can buy that up, or
+-- when what you leave behind sells within AFFORD_CLEAR_DAYS at the usual pace.
+local AFFORD_CLEAR_DAYS = 0.5
+
+local function clearsSoon(r)
+  local below = r[9]
+  if (r[8] or 1) ~= 1 or not below then return true end   -- vendor/disenchant, or older data
+  local items = WoWAH_Data and WoWAH_Data.items
+  local d = items and items[r[1]]
+  local perDay = d and d[SOLD_DAY]
+  if not perDay or perDay <= 0 then return true end
+  return math.max(0, below - affordQty(r)) <= perDay * AFFORD_CLEAR_DAYS
+end
+
 -- Columns after the name: { header, width, function(row) -> text, function(row) -> sort value }
--- afford(row) -> what one unit costs, for the "råd til" filter.
+-- afford(row) -> what one unit costs, for the "råd til" filter; affordOk(row) -> extra test.
 local TABS = {
   { key = "buy", title = "Køb nu", hint = "Billigere end normalt: køb og sælg igen.",
     afford = function(r) return r[5] end,
+    affordOk = clearsSoon,
     cols = { { "Antal", 50, function(r) return affordQty(r) end,
                function(r) return affordQty(r) end },
              { "Betal højst", 100, function(r) return short(r[5]) end,
@@ -1431,7 +1447,7 @@ function Panel:Rows()
   local gold, out = purse(), {}
   for _, r in ipairs(rows) do
     local price = tab.afford(r)
-    if not price or price <= gold then out[#out + 1] = r end
+    if (not price or price <= gold) and (not tab.affordOk or tab.affordOk(r)) then out[#out + 1] = r end
   end
   return out
 end
@@ -1731,7 +1747,8 @@ function Panel:Refresh()
       or "\nIngen telefon endnu: /ahtt ntfy <emne> (se guiden)."
   end
   if tab.afford and WoWAHTooltipDB.afford then
-    extra = extra .. "\n|cffffd919Viser kun det du har råd til (" .. money(purse()) .. ").|r"
+    extra = extra .. "\n|cffffd919Viser kun det du har råd til (" .. money(purse()) .. ")"
+      .. (tab.affordOk and ", og hvor resten af det billige udbud sælges inden for 12 timer" or "") .. ".|r"
   end
   if Trade.lastError then
     extra = extra .. "\n|cffff5555Fejl: " .. Trade.lastError:sub(1, 160) .. "|r"
@@ -1851,6 +1868,8 @@ function Panel:Create()
       GameTooltip:AddLine("Kun det jeg har råd til")
       GameTooltip:AddLine("Skjuler varer, der koster mere end guldet på denne karakter. "
         .. "Antal og profit regnes for det, du kan købe.", 1, 1, 1, true)
+      GameTooltip:AddLine("Køb nu: skjuler også køb, hvor der bliver så meget billigt tilbage, "
+        .. "at det ikke er solgt inden for 12 timer. Så kan du ikke sælge til normalprisen foreløbig.", 1, 1, 1, true)
       GameTooltip:Show()
     end)
     check:SetScript("OnLeave", function() GameTooltip:Hide() end)
